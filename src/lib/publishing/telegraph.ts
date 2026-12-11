@@ -1,5 +1,5 @@
 import { parse, type HTMLElement, type Node as HtmlNode } from "node-html-parser";
-import { PublishError, type Provider } from "./types";
+import { UncertainDelivery, PublishError, type Provider } from "./types";
 import { api, jsonBody, mediaUrls } from "./http";
 type TelegraphNode = string | { tag: string; attrs?: Record<string, string>; children?: TelegraphNode[] };
 const tags = new Set("a aside b blockquote br code em figcaption figure h3 h4 hr i img li ol p pre s strong u ul".split(" "));
@@ -32,7 +32,7 @@ export const telegraph: Provider = {
     if (!content.length) throw new PublishError("Telegra.ph: пустая статья.");
     if (Buffer.byteLength(JSON.stringify(content), "utf8") > 64000) throw new PublishError("Telegra.ph: содержимое превышает 64 КБ.");
     const j = await call("createPage", { access_token: c.token, title: [...(input.article?.title || input.text.split("\n")[0] || "Публикация")].slice(0, 256).join(""), author_name: [...c.target].slice(0, 128).join(""), content, return_content: false }, true);
-    if (typeof j.path !== "string" || typeof j.url !== "string" || !j.url.startsWith("https://telegra.ph/")) throw new PublishError("Telegra.ph не подтвердил адрес статьи. Проверьте аккаунт перед повторной отправкой.");
+    if (typeof j.path !== "string" || typeof j.url !== "string" || !j.url.startsWith("https://telegra.ph/")) throw new UncertainDelivery("Telegra.ph не подтвердил адрес статьи. Проверьте аккаунт перед повторной отправкой.");
     return { externalId: j.path, url: j.url };
   },
 };

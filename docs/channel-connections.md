@@ -99,9 +99,7 @@ Facebook/Instagram: короткий пользовательский токен
 Threads: короткий токен меняется на 60-дневный; перед истечением поддерживается
 официальный refresh. Просроченный или отозванный доступ требует нового входа.
 
-TenChat отображается как ожидающий партнёрского доступа. Из одной ссылки OAuth
-нельзя вывести контракт token/profile/publish. Не использовать client_id=smm-planner,
-его redirect_uri или state. Нужны собственные реквизиты и официальные схемы API.
+
 
 Официальные источники:
 - https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/

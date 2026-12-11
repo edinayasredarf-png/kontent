@@ -338,13 +338,15 @@ export async function discoverMaxAction(token: string): Promise<{ ok: true; chat
 export async function saveSignatureAction(f: FormData) {
   const c = await writer();
   await q("update kz_channels set signature=$3 where id=$1 and org_id=$2", [s(f, "id"), c.org.id, String(f.get("signature") ?? "").replace(/\r/g, "").trim().slice(0, 500)]);
-  revalidatePath("/app/channels");
+  revalidatePath("/app", "layout");
 }
 
 export async function deleteChannel(f: FormData) {
   const c = await manager();
-  await q("delete from kz_channels where id=$1 and org_id=$2", [s(f, "id"), c.org.id]);
-  revalidatePath("/app/channels");
+  await q("update kz_channels set status='disabled' where id=$1 and org_id=$2", [s(f, "id"), c.org.id]);
+  await q("update kz_factories set channel_ids=array_remove(channel_ids,$1::uuid) where org_id=$2",[s(f,"id"),c.org.id]);
+  await q("update kz_publications set status='failed',error='Канал отключён' where channel_id=$1 and org_id=$2 and status='queued'",[s(f,"id"),c.org.id]);
+  revalidatePath("/app", "layout");
 }
 
 // ---------- billing ----------

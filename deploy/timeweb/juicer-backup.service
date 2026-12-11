@@ -1,0 +1,9 @@
+[Unit]
+Description=Encrypted JuicerAI backup with full restore verification
+After=docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/juicer/backup.py
+TimeoutStartSec=3600
+Nice=10

@@ -14,8 +14,9 @@ export async function call<T>(token: string, method: string, params: Record<stri
       method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ ...params, access_token: token, v: V }), signal: AbortSignal.timeout(20_000),
     });
-  } catch (e) { throw new PublishError(`VK недоступен: ${(e as Error).message}`, true); }
+  } catch (e) { if(method==="wall.post")throw new UncertainPostError("VK не подтвердил отправку. Проверьте стену перед повтором.");throw new PublishError("VK временно недоступен",true); }
   const j = (await res.json().catch(() => ({}))) as Vk<T>;
+  if(method==="wall.post"&&(res.status>=500||(!j.error&&j.response===undefined)))throw new UncertainPostError("VK не подтвердил результат отправки. Проверьте стену.");
   if (j.error) {
     const c = j.error.error_code;
     // Code 6 explicitly rejects the call before execution. Retry that request,
@@ -24,6 +25,7 @@ export async function call<T>(token: string, method: string, params: Record<stri
       await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
       return call<T>(token, method, params, attempt + 1);
     }
+    if(method==="wall.post"&&c===10)throw new UncertainPostError("VK вернул внутреннюю ошибку отправки. Проверьте стену.");
     // 9 — флуд-контроль, 10 — внутренняя ошибка VK
     throw new PublishError(`VK ${method}: ${j.error.error_msg} (код ${c})`, c === 6 || c === 9 || c === 10);
   }
@@ -37,7 +39,7 @@ const need = (c: Record<string, string>) => {
   return { token: c.token, id };
 };
 
-class UncertainPostError extends PublishError {}
+class UncertainPostError extends PublishError { constructor(message: string) { super(message,false,true); } }
 
 type Img = { data: Buffer; mime: string };
 
@@ -117,7 +119,7 @@ export const vk: Provider = {
     const pics: Img[] = await Promise.all(raw.map(async (p) => /jpe?g/.test(p.mime) ? p : { data: await sharp(p.data).flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer(), mime: "image/jpeg" }));
     const message = toPlain(input.text).slice(0, 15000);
     const post = async (attachment?: string, postToken = token) => call<{ post_id: number }>(postToken, "wall.post", { owner_id: `-${id}`, from_group: "1", message, ...(attachment ? { attachments: attachment } : {}) });
-    const done = (r: { post_id: number }, warning?: string) => ({ externalId: String(r.post_id), url: `https://vk.com/wall-${id}_${r.post_id}`, warning });
+    const done = (r: { post_id: number }, warning?: string) => {if(!Number.isSafeInteger(r?.post_id)||r.post_id<=0)throw new UncertainPostError("VK не подтвердил ID поста. Проверьте стену перед повтором.");return { externalId: String(r.post_id), url: `https://vk.com/wall-${id}_${r.post_id}`, warning };};
     const errs: string[] = [];
     let wallUploaded = false;
     // пробуем способы по очереди; пост не публикуется, пока не подготовлено вложение, а ошибка вложения не теряет текст

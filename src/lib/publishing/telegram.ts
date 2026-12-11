@@ -1,4 +1,4 @@
-import { PublishError, type Provider } from "./types";
+import { UncertainDelivery, PublishError, type Provider } from "./types";
 import { chunk, toPlain } from "./format";
 
 /** credentials: token (от @BotFather), target (@username канала или числовой id; бот — админ канала). */
@@ -23,12 +23,17 @@ export async function telegramCall<T>(token: string, method: string, body: Recor
   try {
     const form = body instanceof FormData;
     res = await fetch(`${API()}/bot${token}/${method}`, { method: "POST", ...(form ? {} : { headers: { "Content-Type": "application/json" } }), body: form ? body : JSON.stringify(body), signal: AbortSignal.timeout(form ? 45_000 : 20_000) });
-  } catch (e) { throw new PublishError(`Telegram недоступен: ${(e as Error).message}`, true); }
+  } catch (e) { throw method.startsWith("send") ? new UncertainDelivery("Telegram не подтвердил отправку. Проверьте канал перед повтором.") : new PublishError("Telegram временно недоступен", true); }
   const j = (await res.json().catch(() => ({ ok: false, description: `HTTP ${res.status}` }))) as Tg<T>;
+  if(method.startsWith("send")&&(res.status>=500||(!j.ok&&res.ok&&j.description===`HTTP ${res.status}`)))throw new UncertainDelivery("Telegram не подтвердил результат отправки. Проверьте канал.");
   if (!j.ok) {
     const code = j.error_code ?? res.status;
     // 401/403/400 — конфигурация (токен, права, чат): повтор не поможет
     throw new PublishError(`Telegram ${method}: ${j.description ?? "ошибка"}`, code === 429 || code >= 500);
+  }
+  if(method.startsWith("send")){
+    const messages=Array.isArray(j.result)?j.result:[j.result];
+    if(!messages.length||messages.some(m=>!m||typeof m!=="object"||!Number.isSafeInteger((m as {message_id?:number}).message_id)))throw new UncertainDelivery("Telegram не подтвердил ID отправленного сообщения. Проверьте канал.");
   }
   return j.result as T;
 }
@@ -56,6 +61,8 @@ export const telegram: Provider = {
     let first: number | null = null;
     let warning: string | undefined;
     let rest = plain;
+    try {
+    if(input.images&&input.images.length>10)throw new PublishError("Telegram: максимум 10 изображений");
     if (input.poll) {
       // подводка — обычным сообщением, затем встроенный опрос (анонимный, один ответ)
       if (plain) first = (await telegramCall<{ message_id: number }>(token, "sendMessage", { chat_id: target, text: plain.slice(0, 4000) })).message_id;
@@ -75,7 +82,7 @@ export const telegram: Provider = {
       imgs.forEach((im, i) => f.set(`p${i}`, new Blob([new Uint8Array(im.data)], { type: im.mime }), `slide-${i + 1}.jpg`));
       try { first = (await telegramCall<{ message_id: number }[]>(token, "sendMediaGroup", f))[0]?.message_id ?? null; if (fits) rest = ""; }
       catch (e) {
-        if ((e as PublishError).retryable) throw e;
+        if (((e as PublishError).uncertain || (e as PublishError).retryable)) throw e;
         throw new PublishError(`Пост не опубликован: слайды не отправились (${(e as Error).message})`);
       }
     } else if (input.image || input.images?.length) {
@@ -92,7 +99,7 @@ export const telegram: Provider = {
         try {
           first = (await telegramCall<{ message_id: number }>(token, "sendMessage", { chat_id: target, text: plain, link_preview_options: { url: input.imageUrl, show_above_text: true, prefer_large_media: true } })).message_id;
           rest = "";
-        } catch (e) { if ((e as PublishError).retryable) throw e; }
+        } catch (e) { if (((e as PublishError).uncertain || (e as PublishError).retryable)) throw e; }
       }
       const f = new FormData();
       f.set("chat_id", target);
@@ -100,7 +107,7 @@ export const telegram: Provider = {
       f.set("photo", new Blob([new Uint8Array(one.data)], { type: one.mime }), "image.jpg");
       try { if (first == null) first = (await telegramCall<{ message_id: number }>(token, "sendPhoto", f)).message_id; if (fits) rest = ""; }
       catch (e) {
-        if ((e as PublishError).retryable) throw e; // временный сбой — повторит воркер, дубль не получится: фото не ушло
+        if (((e as PublishError).uncertain || (e as PublishError).retryable)) throw e; // временный сбой — повторит воркер, дубль не получится: фото не ушло
         throw new PublishError(`Пост не опубликован: картинка не отправилась (${(e as Error).message})`);
       }
     }
@@ -113,5 +120,6 @@ export const telegram: Provider = {
     if (first == null) throw new PublishError("Telegram: пустой текст");
     const handle = target.startsWith("@") ? target.slice(1) : null;
     return { externalId: String(first), url: handle ? `https://t.me/${handle}/${first}` : null, warning };
+    }catch(e){if(first!=null)throw new UncertainDelivery("Telegram получил часть материала. Проверьте канал и завершите публикацию вручную: повтор всего материала создаст дубль.");throw e;}
   },
 };

@@ -38,6 +38,7 @@ export function AiTextTools({ getText, setText, price, itemId }: { getText: () =
           placeholder="Своя команда: например «сделай короче для Telegram» или «добавь призыв записаться»" className="input !bg-surface !py-1.5 text-xs" />
         <button type="button" disabled={!!busy || custom.trim().length < 3} onClick={() => run("custom", custom)} className="btn btn-ghost !py-1.5 text-xs">{busy === "custom" && <Loader2 size={13} className="animate-spin" />}Выполнить</button>
       </div>
+      {prev!==null&&<details className="rounded-xl bg-surface p-3 text-xs"><summary className="cursor-pointer font-medium">Сравнить текст до и после правки</summary><div className="mt-3 grid gap-3 sm:grid-cols-2"><div><b>Было</b><pre className="mt-2 whitespace-pre-wrap font-sans leading-relaxed">{prev}</pre></div><div><b>Стало</b><pre className="mt-2 whitespace-pre-wrap font-sans leading-relaxed">{getText()}</pre></div></div></details>}
       {msg && <p className={`text-xs ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
     </div>
   );

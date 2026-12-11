@@ -1,3 +1,4 @@
+import { ChannelsSection } from "@/components/ChannelsSection";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Pause, Play, Trash2, AlertTriangle, FileText } from "lucide-react";
@@ -41,7 +42,7 @@ export default async function FactoryPage({ params, searchParams }: { params: Pr
     "select f.id,f.name,b.name brand,f.brand_id,f.status,f.niche,f.product,f.brief,b.kit,f.schedule,f.formats,f.autopublish,f.approval,coalesce((f.brief->>'images')::boolean,false) images from kz_factories f join kz_brands b on b.id=f.brand_id where f.id=$1 and f.org_id=$2", [id, c.org.id]);
   if (!f) notFound();
   const tab = sp.tab === "drafts" ? "content"
-    : sp.tab === "content" || sp.tab === "create" || sp.tab === "plan" || sp.tab === "settings" ? sp.tab
+    : sp.tab === "content" || sp.tab === "create" || sp.tab === "plan" || sp.tab === "settings" || sp.tab === "channels" ? sp.tab
     : sp.open || sp.view || sp.kind || sp.status || sp.m ? "plan" : "settings";
   const isDrafts = tab === "content" && (sp.section === "drafts" || sp.tab === "drafts");
   const scope = { id, brandId: f.brand_id };
@@ -99,6 +100,7 @@ export default async function FactoryPage({ params, searchParams }: { params: Pr
         </div>
       )}
       {tab === "content" && !isDrafts && <ContentPublications sp={sp} scope={scope} />}
+      {tab === "channels" && <ChannelsSection factory={{id,brand_id:f.brand_id,brand:f.brand}}/>}
       {tab === "create" && <ContentStudio sp={sp} scope={scope} />}
 
       {tab === "settings" && (
@@ -137,7 +139,7 @@ export default async function FactoryPage({ params, searchParams }: { params: Pr
                   <details className="rounded-2xl bg-tile p-3" open={chans.length === 0}>
                     <summary className="cursor-pointer text-sm font-medium">Подключить новый канал</summary>
                     <div className="mt-3"><ChannelForm brands={[{ id: f.brand_id, name: f.brand }]} maxBot={botConfigured() ? { link: botLink(), name: botUsername() } : undefined} factoryId={id} ret={`/app/factories/${id}?tab=settings`} /></div>
-                    <p className="mt-3 text-xs text-ink3">Новый канал сразу включится в публикацию этого завода. Все каналы и их проверка: <Link href="/app/channels" className="text-accent-ink">раздел «Каналы»</Link>.</p>
+                    <p className="mt-3 text-xs text-ink3">Новый канал сразу включится в публикацию этого завода. Каналы этого завода и их проверка: <Link href={`/app/factories/${id}?tab=channels`} className="text-accent-ink">раздел «Каналы»</Link>.</p>
                   </details>
                 </div>) },
               schedule: { title: "Расписание публикаций", node: (

@@ -1,4 +1,4 @@
-import { PublishError, type Provider } from "./types";
+import { UncertainDelivery, PublishError, type Provider } from "./types";
 import { chunk, toPlain } from "./format";
 import { fetchRu } from "../russian-ca";
 import type { Img } from "./types";
@@ -16,8 +16,9 @@ const notReady = (e: unknown) => /not\.ready|not ready|not\.processed/i.test((e 
 async function call<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try { res = await fetchRu(`${API()}${path}`, { method, headers: { Authorization: token, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000) }); }
-  catch (e) { throw new PublishError(`MAX недоступен: ${(e as Error).message}`, true); }
+  catch (e) { throw method === "POST" && path.startsWith("/messages") ? new UncertainDelivery("MAX не подтвердил отправку. Проверьте канал перед повтором.") : new PublishError("MAX временно недоступен", true); }
   const text = await res.text(); let j: Record<string, unknown> = {}; try { j = JSON.parse(text); } catch { /* не JSON */ }
+  if(method==="POST"&&path.startsWith("/messages")&&res.status>=500)throw new UncertainDelivery();
   if (res.status === 401) throw new PublishError("MAX отклонил токен бота");
   if (!res.ok) throw new PublishError(`MAX ${res.status}: ${String([j.code, j.message ?? j.error].filter(Boolean).join(" ") || text).slice(0, 180)}`, res.status >= 500 || res.status === 429);
   return j as T;
@@ -63,17 +64,18 @@ export const max: Provider = {
   },
   async publish(input, c) {
     const { token, chat } = need(c);
-    const imgs = (input.images?.length ? input.images : input.image ? [input.image] : []).slice(0, 10);
+    const imgs = input.images?.length ? input.images : input.image ? [input.image] : [];
+    if(imgs.length>10)throw new PublishError("MAX: максимум 10 изображений");
     let attachments: { type: "image"; payload: { token: string } }[] = [];
     let warning: string | undefined;
     try { for (let i = 0; i < imgs.length; i++) attachments.push({ type: "image", payload: { token: await upload(token, imgs[i], i + 1) } }); }
     catch (e) {
-      if ((e as PublishError).retryable) throw e; // временный сбой — воркер повторит весь пост, дубля не будет: ничего ещё не отправлено
+      if (((e as PublishError).uncertain || (e as PublishError).retryable)) throw e; // временный сбой — воркер повторит весь пост, дубля не будет: ничего ещё не отправлено
       throw new PublishError(`Пост не опубликован: картинки не загрузились (${(e as Error).message})`);
     }
     const parts = chunk(toPlain(input.text), 3900);
     let first = "";
-    for (let i = 0; i < Math.max(parts.length, 1); i++) {
+    try {for (let i = 0; i < Math.max(parts.length, 1); i++) {
       const body: Record<string, unknown> = { text: parts[i] ?? "" };
       if (i === 0 && attachments.length) body.attachments = attachments;
       let r: { message?: { body?: { mid?: string } } } | undefined;
@@ -81,9 +83,11 @@ export const max: Provider = {
         try { r = await call(token, "POST", `/messages?chat_id=${encodeURIComponent(chat)}`, body); break; }
         catch (e) { if (i === 0 && attachments.length && notReady(e) && attempt < 5) { await wait(1000 + attempt * 1000); continue; } throw e; }
       }
-      first ||= r?.message?.body?.mid ?? "";
+      if(!r?.message?.body?.mid)throw new UncertainDelivery("MAX не подтвердил ID сообщения. Проверьте канал перед повтором.");
+      first ||= r.message.body.mid;
     }
-    return { externalId: first || String(Date.now()), url: null, warning };
+    }catch(e){if(first)throw new UncertainDelivery("MAX получил часть материала. Проверьте канал перед повтором всего материала.");throw e;}
+    return { externalId: first, url: null, warning };
   },
 };
 

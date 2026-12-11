@@ -21,6 +21,9 @@ LABEL org.opencontainers.image.revision=${RELEASE_SHA}
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder --chown=node:node /app/scripts/pg.mjs /app/scripts/release-migrate.mjs /app/scripts/start.sh ./scripts/
+COPY --from=builder --chown=node:node /app/src/lib/timewebCa.ts ./src/lib/timewebCa.ts
+COPY --from=builder --chown=node:node /app/db/043_delivery_safety.sql ./db/043_delivery_safety.sql
 USER node
 EXPOSE 3000
-CMD ["node", "server.js"]
+CMD ["sh", "/app/scripts/start.sh"]

@@ -1,4 +1,4 @@
-import { PublishError, type Provider } from "./types";
+import { UncertainDelivery, PublishError, type Provider } from "./types";
 import { safeRequest } from "../safefetch";
 
 /** credentials: target — адрес сайта, token — «логин:пароль приложения» (WordPress → Пользователи → Профиль → Пароли приложений), status — draft | publish. */
@@ -12,10 +12,11 @@ function conf(c: Record<string, string>) {
 async function wp(site: string, auth: string, path: string, init: { method: string; headers?: Record<string, string>; body?: Uint8Array | string }) {
   let r: { status: number; text: string };
   try { r = await safeRequest(`${site}/wp-json/wp/v2${path}`, { ...init, headers: { Authorization: auth, Accept: "application/json", ...(init.headers ?? {}) }, timeoutMs: 40_000 }); }
-  catch (e) { throw new PublishError(`Сайт недоступен: ${(e as Error).message}`, true); }
+  catch (e) { if(path==="/posts"&&init.method==="POST")throw new UncertainDelivery("WordPress не подтвердил создание записи. Проверьте сайт перед повтором.");throw new PublishError("Сайт временно недоступен",true); }
   if (r.status === 401 || r.status === 403) throw new PublishError("WordPress отклонил логин или пароль приложения (или у пользователя нет прав публиковать)");
   if (r.status === 404) throw new PublishError("REST API WordPress не найден — проверьте адрес сайта и что REST не отключён плагином безопасности");
   let j: unknown = {}; try { j = JSON.parse(r.text); } catch { /* не JSON */ }
+  if(path==="/posts"&&init.method==="POST"&&(r.status>=500||r.status<300&&!(j as {id?:unknown})?.id))throw new UncertainDelivery("WordPress не подтвердил ID записи. Проверьте сайт.");
   if (r.status >= 400) throw new PublishError(`WordPress ${r.status}: ${String((j as { message?: string })?.message ?? r.text).slice(0, 200)}`, r.status >= 500 || r.status === 429);
   return j as Record<string, unknown>;
 }

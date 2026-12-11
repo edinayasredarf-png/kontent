@@ -1,3 +1,7 @@
+import { MaterialQuality } from "./MaterialQuality";
+import { PublicationPreflight } from "./PublicationPreflight";
+import { Form } from "./Form";
+import { resolveDeliveryAction } from "@/lib/publication-review-actions";
 import { CHANNEL_LABELS } from "@/lib/publishing/catalog";
 import {MaterialSourceContext} from "./MaterialSourceContext";
 import Link from "next/link";
@@ -27,7 +31,7 @@ const NO_PUBLISH = ["reels", "email", "guide"], EDITABLE = ["idea", "approved", 
 const plain = (html: string) => html.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
 const CH = CHANNEL_LABELS;
-const PUB: Record<string, string> = { queued: "в очереди", sending: "отправляется", published: "опубликовано", failed: "ошибка" };
+const PUB: Record<string, string> = { queued: "в очереди", sending: "отправляется", published: "опубликовано", failed: "ошибка", unknown: "Результат не подтверждён" };
 
 /**
  * Материал редактируется в боковой панели календаря и публикаций, без перехода к старому плану завода.
@@ -49,8 +53,8 @@ export async function ItemModal({ orgId, id, returnTo, err, note, canWrite }: { 
             (select array_agg(ch.title order by ch.created_at) from kz_channels ch where ch.id = any(f.channel_ids) and ch.org_id=i.org_id and ch.brand_id=i.brand_id) chans
        from kz_content_items i join kz_brands b on b.id=i.brand_id and b.org_id=i.org_id left join kz_factories f on f.id=i.factory_id and f.org_id=i.org_id where i.id=$1 and i.org_id=$2`, [id, orgId]);
   if (!it) return null;
-  const pubs = await q<{ channel: string; kind: string; status: string; url: string | null; error: string | null; at: string | null }>(
-    `select ch.title channel,ch.kind,p.status,p.external_url url,p.error,to_char(p.published_at,'DD.MM.YYYY HH24:MI') at from kz_publications p join kz_channels ch on ch.id=p.channel_id where p.item_id=$1 and p.org_id=$2 order by p.created_at`, [id, orgId]);
+  const pubs = await q<{ id:string; channel: string; kind: string; status: string; url: string | null; error: string | null; at: string | null }>(
+    `select p.id,ch.title channel,ch.kind,p.status,p.external_url url,p.error,to_char(p.published_at,'DD.MM.YYYY HH24:MI') at from kz_publications p join kz_channels ch on ch.id=p.channel_id where p.item_id=$1 and p.org_id=$2 order by p.created_at`, [id, orgId]);
   const hid = (<><input type="hidden" name="id" value={it.id} /><input type="hidden" name="ret" value={returnTo} /></>);
   const dayLabel = (d: string | null) => (d ? new Date(d + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" }) : "не задана");
   const text = ["seo", "email", "guide"].includes(it.kind) ? plain(it.body) : it.body;
@@ -133,6 +137,8 @@ export async function ItemModal({ orgId, id, returnTo, err, note, canWrite }: { 
         </section>}
         {(!canWrite || !editable) && text && <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-2xl bg-tile p-4 text-sm leading-6">{text}</div>}
 
+        <MaterialQuality orgId={orgId} id={id} editable={canWrite&&editable}/>{canWrite&&<PublicationPreflight id={id}/>}
+        {canWrite&&pubs.filter(p=>p.status==="unknown").map(p=><div key={p.id} className="rounded-2xl bg-warn-soft p-4"><p className="mb-3 text-sm">Проверьте канал «{p.channel}»: пост мог уже выйти. Повторная отправка заблокирована до подтверждения.</p><Form action={resolveDeliveryAction} submit="Подтвердить результат"><input type="hidden" name="publication" value={p.id}/><select name="result" className="input"><option value="published">Пост вышел</option><option value="retry">Поста нет — отправить повторно</option></select><input name="url" type="url" className="input" placeholder="HTTPS-ссылка, если пост вышел"/><label className="flex gap-2 text-sm"><input type="checkbox" name="confirmed" required/>Я проверил канал и подтверждаю выбранный результат</label></Form></div>)}
         {pubs.length > 0 && (
           <div className="space-y-1.5 rounded-2xl bg-tile p-4 text-sm">
             <b>Публикации</b>

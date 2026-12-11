@@ -1,0 +1,8 @@
+[Unit]
+Description=Run JuicerAI publication queue independently of generation
+[Timer]
+OnBootSec=120
+OnUnitInactiveSec=60
+AccuracySec=5
+[Install]
+WantedBy=timers.target

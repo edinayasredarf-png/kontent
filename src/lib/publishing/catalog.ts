@@ -16,5 +16,3 @@ export const isDirectKind = (kind: string): kind is DirectKind => Object.hasOwn(
 
 export const CHANNEL_LABELS: Record<string, string> = { telegram: "Telegram", vk: "ВКонтакте", max: "MAX", wordpress: "WordPress", webhook: "Webhook", ...Object.fromEntries(Object.entries(DIRECT_CHANNELS).map(([k,v]) => [k,v.name])), ...Object.fromEntries(Object.entries(CONNECTOR_CHANNELS).map(([k,v]) => [k,`${v} · коннектор`])) };
 export const CHANNEL_FORM_KINDS = ["telegram", "vk", "max", "max_bot", "wordpress", "webhook", ...Object.keys(DIRECT_CHANNELS), ...Object.keys(CONNECTOR_CHANNELS)];
-
-export const PARTNER_CHANNELS = { tenchat: "TenChat · ожидает партнёрский доступ" };

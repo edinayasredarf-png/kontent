@@ -7,6 +7,7 @@ import { useRole } from "./RoleContext";
 const TABS = [
   { href: "/app/factories", label: "Заводы", test: (p: string) => p.startsWith("/app/factories") },
   { href: "/app/brands", label: "Бренды", test: (p: string) => p.startsWith("/app/brands") && !p.endsWith("/knowledge") },
+  { href: "/app/channels", label: "Каналы", test: (p: string) => p.startsWith("/app/channels") },
   { href: "/app/knowledge", label: "База знаний", test: (p: string) => p === "/app/knowledge" || p.endsWith("/knowledge") },
   { href: "/app/team", label: "Пользователи", test: (p: string) => p.startsWith("/app/team") },
 ];

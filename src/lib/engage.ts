@@ -38,7 +38,7 @@ export async function collectStats(limit = 60, orgId?: string, publicationId?: s
   const rows = await q<{ id: string; org_id: string; url: string; kind: string; ch: string; credentials: unknown }>(
     `select p.id,p.org_id,p.external_url url,c.kind,c.id ch,c.credentials
        from kz_publications p join kz_channels c on c.id=p.channel_id left join kz_post_stats s on s.publication_id=p.id
-      where p.status='published' and p.external_url is not null and ($3::uuid is not null or p.published_at > now() - interval '30 days')
+      where c.kind in ('vk','telegram') and p.status='published' and p.external_url is not null and ($3::uuid is not null or p.published_at > now() - interval '30 days')
         and ($2::uuid is null or p.org_id=$2::uuid) and ($3::uuid is null or p.id=$3::uuid)
         and ($3::uuid is not null or s.fetched_at is null or s.fetched_at < now() - (case when p.published_at > now() - interval '3 days' then interval '1 hour'
                                                                    when p.published_at > now() - interval '14 days' then interval '6 hours' else interval '24 hours' end))

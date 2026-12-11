@@ -42,7 +42,7 @@ export class InsufficientFunds extends Error {}
 
 export interface ChargeReceipt { id: string; units: number; ref?: string; free: boolean }
 
-export async function charge(orgId: string, units: number, reason: string, ref?: string, model?: string | string[]) {
+export async function charge(orgId: string, units: number, reason: string, ref?: string, model?: string | string[], generation?: { itemId: string; attempt: string }) {
   if (!Number.isSafeInteger(units) || units < 0) throw new Error("Некорректная стоимость операции");
   const context = usageStore();
   const { planCatalog, effectiveTerms } = await import("./plan-catalog");
@@ -67,6 +67,10 @@ export async function charge(orgId: string, units: number, reason: string, ref?:
       await run("update kz_orgs set balance_kop=balance_kop-$2,token_value_kop=token_value_kop-$3 where id=$1", [orgId, units, value]);
     }
     const [row] = await run<{ id: string }>("insert into kz_wallet_tx(org_id,amount_kop,reason,ref,action,bonus_part,revenue_kop,nominal_units) values($1,$2,$3,$4,$5,$6,$7,$8) returning id", [orgId, free ? 0 : -units, free ? `Без списания: ${reason}` : reason, ref ?? null, actionOf(reason), bonus, -value, units]);
+    if (generation) {
+      const locked = await run("update kz_content_items set meta=meta||jsonb_build_object('generationChargeId',$3::text,'generationUnits',$4::text) where id=$1 and org_id=$2 and status='generating' and meta->>'generationAttempt'=$5 returning id", [generation.itemId,orgId,row.id,String(units),generation.attempt]);
+      if (!locked.length) throw new Error("Попытка создания уже завершена. Средства не списаны.");
+    }
     return { id: row.id, units, ref, free, bonusShare: units ? bonus / units : 0 };
   });
   context.tokenCharges ??= [];
@@ -76,7 +80,7 @@ export async function charge(orgId: string, units: number, reason: string, ref?:
 }
 
 /** Refund the original debit, never a guessed amount or the organization's current entitlement. */
-export async function refund(orgId: string, units: number, reason: string, ref?: string) {
+export async function refund(orgId: string, units: number, reason: string, ref?: string, chargeId?: string) {
   if (!Number.isSafeInteger(units) || units <= 0) return;
   const ctx = usageStore();
   const charges = [...(ctx.tokenCharges ?? [])].reverse();
@@ -84,7 +88,7 @@ export async function refund(orgId: string, units: number, reason: string, ref?:
   await tx(async run => {
     await run("select id from kz_orgs where id=$1 for update", [orgId]);
     const [original] = await run<{ id: string; amount_kop: string; nominal_units: string; refunded_units: string; bonus_part: string; revenue_kop: string }>(
-      `select id,amount_kop,nominal_units,refunded_units,bonus_part,revenue_kop from kz_wallet_tx where org_id=$1 and nominal_units>refunded_units and ${local ? "id=$2" : "ref is not distinct from $2"} order by created_at desc limit 1 for update`, [orgId, local?.id ?? ref ?? null]);
+      `select id,amount_kop,nominal_units,refunded_units,bonus_part,revenue_kop from kz_wallet_tx where org_id=$1 and nominal_units>refunded_units and ${chargeId || local ? "id=$2" : "ref is not distinct from $2"} order by created_at desc limit 1 for update`, [orgId, chargeId ?? local?.id ?? ref ?? null]);
     if (!original) return;
     const nominal = Number(original.nominal_units), already = Number(original.refunded_units);
     const take = Math.min(units, nominal - already);

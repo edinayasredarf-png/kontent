@@ -34,6 +34,14 @@ jobs:
             echo 'Public build settings contain masked export placeholders.' >&2
             exit 1
           fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run regression tests
+        run: node --import tsx --test --test-concurrency=2 tests/*.test.ts
       - name: Check deployment script
         run: |
           bash -n deploy/timeweb/deploy.sh

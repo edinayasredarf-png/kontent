@@ -1,0 +1,8 @@
+[Unit]
+Description=JuicerAI publication queue and operational alerts
+After=docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+ExecStart=/opt/juicer/maintenance.sh
+TimeoutStartSec=290

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PublishError, type Provider } from "./types";
+import { UncertainDelivery, PublishError, type Provider } from "./types";
 import { media, noArticle, textLimit } from "./http";
 import { safeRequest } from "../safefetch";
 import { socialAppConfig } from "../social-oauth-config";
@@ -16,9 +16,10 @@ export async function okCall(c: Record<string, string>, method: string, params: 
   const body = new URLSearchParams({ ...values, sig: okSignature(values, secret), access_token: c.token });
   let r: Response;
   try { r = await fetch("https://api.ok.ru/fb.do", { method: "POST", redirect: "error", signal: AbortSignal.timeout(30000), body }); }
-  catch { throw new PublishError("Одноклассники не подтвердили ответ. Проверьте группу перед повторной публикацией.", !final); }
-  let j: unknown; try { j = await r.json(); } catch { throw new PublishError("Одноклассники вернули некорректный ответ.", !final); }
+  catch { if(final)throw new UncertainDelivery();throw new PublishError("Одноклассники не подтвердили ответ. Проверьте группу перед повторной публикацией.", !final); }
+  let j: unknown; try { j = await r.json(); } catch { if(final)throw new UncertainDelivery();throw new PublishError("Одноклассники вернули некорректный ответ.", !final); }
   const error = j && typeof j === "object" ? (j as { error_code?: number }).error_code : null;
+  if(final&&r.status>=500)throw new UncertainDelivery();
   if (!r.ok || error) throw new PublishError(`Одноклассники: запрос отклонён (HTTP ${r.status}${error ? `, код ${error}` : ""}). Проверьте доступы приложения и повторно подключите аккаунт при истечении сессии.`, r.status === 429 || !final && r.status >= 500);
   return j;
 }
@@ -63,7 +64,7 @@ export function okProvider(uploadRequest: typeof safeRequest = safeRequest): Pro
     }
     const attachment = { media: [...(input.text ? [{ type: "text", text: input.text }] : []), ...(photos.length ? [{ type: "photo", list: photos }] : [])] };
     const result = await okCall(c, "mediatopic.post", { gid: c.target, type: "GROUP_THEME", attachment: JSON.stringify(attachment) }, true);
-    if (typeof result !== "string" || !/^\d+$/.test(result)) throw new PublishError("Одноклассники не подтвердили ID поста. Проверьте группу перед повторной отправкой.");
+    if (typeof result !== "string" || !/^\d+$/.test(result)) throw new UncertainDelivery("Одноклассники не подтвердили ID поста. Проверьте группу перед повторной отправкой.");
     return { externalId: result, url: `https://ok.ru/group/${c.target}/topic/${result}` };
   },
 }; }

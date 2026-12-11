@@ -7,6 +7,7 @@ export function FactoryTabs({ factoryId, brandId, tab, canCreate }: { factoryId:
     { key: "settings", label: "Настройки завода", href: `${path}?tab=settings` },
     ...(canCreate ? [
       { key: "brand", label: "Настройки бренда", href: `/app/brands/${brandId}?factory=${factoryId}` },
+      { key: "channels", label: "Каналы", href: `${path}?tab=channels` },
       { key: "knowledge", label: "База знаний", href: `/app/brands/${brandId}/knowledge?factory=${factoryId}` },
     ] : []),
     { key: "content", label: "Контент", href: `${path}?tab=content` },

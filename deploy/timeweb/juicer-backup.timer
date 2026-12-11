@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily verified JuicerAI backup
+[Timer]
+OnCalendar=*-*-* 03:30:00 Europe/Moscow
+Persistent=true
+[Install]
+WantedBy=timers.target

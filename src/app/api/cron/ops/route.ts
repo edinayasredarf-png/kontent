@@ -1,0 +1,3 @@
+import{NextRequest,NextResponse}from'next/server';import{timingSafeEqual}from'node:crypto';import{checkOperations}from'@/lib/operations';import{withLock}from'@/lib/db';
+export const dynamic='force-dynamic';export const maxDuration=60;
+export async function POST(req:NextRequest){const secret=process.env.CRON_SECRET?.trim(),a=Buffer.from(req.headers.get('authorization')||''),b=Buffer.from(`Bearer ${secret}`);if(!secret||a.length!==b.length||!timingSafeEqual(a,b))return NextResponse.json({error:'Нет доступа'},{status:401});const result=await withLock(727003,checkOperations);return NextResponse.json({ok:true,...result});}

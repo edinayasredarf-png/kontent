@@ -20,3 +20,26 @@ State is under `/opt/juicer`; other projects and Docker images are not pruned.
 The production worker must have exactly one scheduler. Its advisory DB lock
 prevents overlapping runs. Avoid running a trial worker against production:
 it generates billable content and can publish posts.
+
+## Release schema and maintenance
+
+The candidate runs only migration 043 transactionally before starting the HTTP server.
+An advisory lock prevents parallel application; lock/statement timeouts fail the candidate,
+leaving the old release active. The migration is additive and compatible with rollback.
+Other migrations remain explicit. Regression tests run before Docker builds in Actions.
+
+Install root-owned `maintenance.sh`, `backup.py` under `/opt/juicer`, and the matching
+service/timer files under `/etc/systemd/system`. `maintenance.sh` runs publication and
+operations endpoints independently of generation. Their DB claims/locks also protect
+against overlapping main ticks. It must be the only additional maintenance scheduler.
+
+Before enabling backup: install `age`, write the public Timeweb CA to
+`/opt/juicer/timeweb-ca.crt`, and the actual server PostgreSQL major (14–18) to
+`/opt/juicer/backup-pg-major`. Pull `postgres:<major>-bookworm`. Run `backup.py` once;
+only enable the daily timer after a successful encrypted backup and full isolated restore.
+Backups contain ONLY public.kz_* tables and assets, never other projects in the shared DB.
+Plaintext temporary files have mode 600 and are removed. Keep `/opt/juicer/backup.agekey`
+in a separate secure location; losing it makes encrypted backups unrecoverable.
+An optional `/opt/juicer/backup-s3-uri` and root AWS credentials enable daily offsite copies.
+Without those settings the admin operations page explicitly warns that offsite is absent.
+Do not report the backup as installed until a restore has actually succeeded.

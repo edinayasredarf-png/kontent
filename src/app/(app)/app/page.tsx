@@ -1,3 +1,4 @@
+import { LaunchChecklist } from "@/components/LaunchChecklist";
 import { redirect } from "next/navigation";
 import { requireCtx } from "@/lib/auth";
 import { PRICES, tokens as rub } from "@/lib/wallet";
@@ -23,5 +24,5 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ q
   const [history, threads] = await Promise.all([loadHistoryWithCards(c.org.id, c.user.id, 40, threadId), listThreads(c.org.id, c.user.id)]);
   const title = threadId ? (await one<{ title: string }>("select title from kz_chat_threads where id=$1", [threadId]))?.title ?? null : null;
   const learn = (await learnFree(c.org.id, title)).chat;
-  return <Chat learn={learn} initial={history} threads={threads} threadId={threadId} name={c.user.name.trim().split(/\s+/)[0] ?? ""} free={c.org.unlimited} autoAsk={q?.slice(0, 1500)} price={rub(PRICES.idea)} />;
+  return <><LaunchChecklist orgId={c.org.id}/><Chat learn={learn} initial={history} threads={threads} threadId={threadId} name={c.user.name.trim().split(/\s+/)[0] ?? ""} free={c.org.unlimited} autoAsk={q?.slice(0, 1500)} price={rub(PRICES.idea)} /></>;
 }

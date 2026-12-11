@@ -1,3 +1,4 @@
+import { CHANNEL_LABELS } from "@/lib/publishing/catalog";
 import { ExternalPostsCarousel } from "./ExternalPostsCarousel";
 import { publishedAnalytics, isPublished } from "@/lib/published-analytics";
 import { parsePostLink } from "@/lib/external-posts";
@@ -21,16 +22,16 @@ export async function ExternalPosts({ orgId, from, to, brand, channel = "", form
   const nativeKeys=new Set(native.map(key));
   const rows = [...native,...external.filter(row=>!nativeKeys.has(key(row)))].sort((a,b)=>new Date(b.posted_at??b.created_at).getTime()-new Date(a.posted_at??a.created_at).getTime()).slice(0,200);
   if (!rows.length) return full ? <p className="rounded-2xl bg-tile p-5 text-sm text-ink2">За выбранный период материалов нет.</p> : null;
-  const cards = <>{rows.map((r) => { const I = ICON[r.kind]; const measured=!isPublished(r)||!!r.last_fetched_at; const display=(n:number)=>measured?fmt(n):"—"; return (
+  const cards = <>{rows.map((r) => { const I = ICON[r.kind as XKind] || Globe; const measured=!isPublished(r)||!!r.last_fetched_at; const display=(n:number)=>measured?fmt(n):"—"; return (
           <Link key={r.id} href={isPublished(r)?`/app/analytics/publications/${r.id}`:`/app/analytics/post/${r.id}`} className="block min-w-0 rounded-2xl bg-tile p-4 transition hover:opacity-90">
             <div className="flex items-center gap-2 text-xs text-ink2">
-              <span className="chip inline-flex items-center gap-1 !bg-surface"><I size={12} />{XKIND_NAME[r.kind]}</span>
+              <span className="chip inline-flex items-center gap-1 !bg-surface"><I size={12} />{CHANNEL_LABELS[r.kind] || r.kind}</span>
               {r.author && <span className="truncate">{r.author}</span>}
               <span className="ml-auto shrink-0">{(r.posted_at ?? r.created_at) ? new Date(r.posted_at ?? r.created_at).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) : ""}</span>
             </div>
             <p className="mt-1.5 line-clamp-2 text-sm">{r.body || "Без текста (картинка, видео или документ)"}</p>
             {isPublished(r)?<PublishedPostMedia assets={r.assets} compact/>:<ExternalPostMedia id={r.id} count={r.image_count} unchecked={!r.media_checked_at} compact />}
-            {isPublished(r) && !r.last_fetched_at && <p className="mt-2 text-xs text-ink3">Опубликовано через JuicerAI · Статистика ещё собирается</p>}
+            {isPublished(r) && !r.last_fetched_at && <p className="mt-2 text-xs text-ink3">Опубликовано через JuicerAI · {["vk","telegram"].includes(r.kind)?"Статистика ещё собирается":"Показатели этой площадки пока недоступны"}</p>}
             {r.last_error && <p className="mt-1.5 rounded-lg bg-bad-soft px-2 py-1 text-xs text-bad">{r.last_error}</p>}
             <dl className="mt-2 grid grid-cols-3 gap-1.5 text-center">
               {[["Просмотры", display(r.views)], ["Лайки", r.kind === "max" ? "—" : display(r.likes)], ["Комм.", r.kind === "vk" ? display(r.comments) : "—"], ["Репосты", r.kind === "vk" ? display(r.reposts) : "—"], ["Вовлечённость", erOf(r)]].map(([l, v]) => (

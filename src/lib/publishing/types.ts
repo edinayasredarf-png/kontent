@@ -8,7 +8,7 @@ export interface PublishOutput { externalId: string; url: string | null; warning
 
 /** retryable=true — временный сбой (лимиты, 5xx, сеть): воркер повторит позже. */
 export class PublishError extends Error {
-  constructor(message: string, public retryable = false) { super(message); }
+  constructor(message: string, public retryable = false, public uncertain = false) { super(message); }
 }
 
 export interface Provider {
@@ -17,3 +17,5 @@ export interface Provider {
   verify(cred: Record<string, string>): Promise<string>;
   publish(input: PublishInput, cred: Record<string, string>): Promise<PublishOutput>;
 }
+
+export class UncertainDelivery extends PublishError { constructor(message = "Площадка не подтвердила результат. Проверьте канал перед повторной отправкой.") { super(message, false, true); } }

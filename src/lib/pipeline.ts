@@ -1,3 +1,6 @@
+import { materialQuality } from "./content-quality";
+import { reviewPublication } from "./publication-review";
+import { recoverGenerations } from "./generation-recovery";
 import { socialChannelCredentials } from "./social-channel-credentials";
 import {planBases,type PlanBase} from "./plan-bases";
 import {loadPlanEvidence,evidenceSource} from "./plan-evidence";
@@ -194,40 +197,45 @@ export async function buildItem(orgId: string, itemId: string, version?: string)
 }
 async function buildItemInternal(orgId: string, itemId: string, version?: string): Promise<Result> {
   try { const source=await ensureMaterialSource(orgId,itemId); if(source?.documents?.length&&source.documents.every(d=>d.status!=="full" && d.body.trim().length<120))return {ok:false,error:"Источник временно не отвечает и не предоставил достаточно текста. Мы повторили загрузку автоматически. Повторите создание позже; токены не списаны."}; } catch { return {ok:false,error:"Не удалось восстановить исходный контекст. Повторите загрузку источника."}; }
-  const item = await one<{ id: string; previous_status: string; factory_id: string; brand_id: string; kind: string; topic: string; hook: string; meta: { creator?: boolean; imageOwn?: boolean; fromNews?: boolean; source?: { title: string; body: string; url: string }; postType?: string; rubric?: string; audience?: string; voice?: string; requirements?: string; refText?: string; pollOpts?: { mode?: string; count?: number; multi?: boolean } } }>(
+  const item = await one<{ id: string; previous_status: string; factory_id: string; brand_id: string; kind: string; topic: string; hook: string; meta: { generationAttempt?: string; creator?: boolean; imageOwn?: boolean; fromNews?: boolean; source?: { title: string; body: string; url: string }; postType?: string; rubric?: string; audience?: string; voice?: string; requirements?: string; refText?: string; pollOpts?: { mode?: string; count?: number; multi?: boolean } } }>(
     `with candidate as (
         select id,status from kz_content_items where id=$1 and org_id=$2 and factory_id is not null
         and (status in ('idea','approved','failed') or ($3::timestamptz is not null and status in ('ready','rejected')))
         and ($3::timestamptz is null or updated_at=$3) for update
       )
-      update kz_content_items i set status='generating', updated_at=now(), meta=i.meta-'generationError'
+      update kz_content_items i set status='generating', updated_at=now(), meta=(i.meta-'generationError'-'generationChargeId'-'generationUnits'-'recoveryPending')||jsonb_build_object('generationAttempt',gen_random_uuid()::text)
       from candidate where i.id=candidate.id
       returning i.id,i.factory_id,i.brand_id,i.kind,i.topic,i.hook,i.meta,candidate.status previous_status`, [itemId, orgId, version ?? null]);
   if (!item) return { ok: false, error: "Материал уже обрабатывается или недоступен" };
-  const revert = () => q("update kz_content_items set status=$2, updated_at=now() where id=$1", [item.id, item.previous_status]);
+  const revert = () => q("update kz_content_items set status=$2, updated_at=now() where id=$1 and status='generating' and meta->>'generationAttempt'=$3", [item.id, item.previous_status,item.meta.generationAttempt]);
   if (!aiReady()) { await revert(); return { ok: false, error: "AI Gateway не настроен" }; }
   const fac = await loadFactory(orgId, item.factory_id);
   if (!fac || fac.brand_id !== item.brand_id) { await revert(); return { ok: false, error: "Бренд материала не совпадает с брендом завода. Проверьте привязку материала." }; }
   applyCreateOverrides(fac, item.meta);
   await ensurePrices();
   const cost = priceOf(item.kind, fac.brief);
-  let imageModel = "";
+  let imageModel = "", chargeId = "";
   try {
     const textModel = await effectiveModel(["seo", "article", "guide", "email"].includes(item.kind) ? "article" : item.kind === "carousel" ? "carousel" : item.kind === "reels" ? "reels" : "post");
     if (item.kind === "carousel") {
       imageModel = await effectiveModel("image") || (await imageModels())[0]?.id || "";
       if (!imageModel) throw new Error("Выберите модель изображений в разделе «Настройки ИИ».");
     }
-    await charge(orgId, cost, `Генерация: ${item.topic.slice(0, 60)}`, item.id, imageModel ? [textModel, imageModel] : textModel);
+    const receipt = await charge(orgId, cost, `Генерация: ${item.topic.slice(0, 60)}`, item.id, imageModel ? [textModel, imageModel] : textModel, { itemId: item.id, attempt: item.meta.generationAttempt! });
+    chargeId = receipt.id;
   } catch (e) {
     await revert();
     return { ok: false, error: e instanceof InsufficientFunds ? "Недостаточно токенов" : (e as Error).message };
   }
+  const persist = async (sql: string, args: unknown[]) => {
+    const rows = await q(sql.replace("where id=$1", `where id=$1 and meta->>'generationAttempt'=$${args.length+1} and status in ('generating','ready')`) + " returning id", [...args,item.meta.generationAttempt]);
+    if (!rows.length) throw new Error("Попытка создания прервана. Устаревший результат не сохранён.");
+  };
   try {
     if (item.kind === "seo") {
       // тема идеи — поисковый запрос, хук — угол статьи; тело — готовый HTML, SEO-поля — в meta.seo
       const art = await genSeoArticle(brandOf(fac, item.topic), fac.product, fac.niche, item.topic, item.hook, item.meta?.source);
-      await q("update kz_content_items set body=$2,meta = (meta-'client') || jsonb_build_object('seo',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, art.html, JSON.stringify(art.meta)]);
+      await persist("update kz_content_items set body=$2,meta = (meta-'client') || jsonb_build_object('seo',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, art.html, JSON.stringify(art.meta)]);
     } else if (item.kind === "carousel") {
       const st = await settingsFor(orgId, fac, item.meta?.rubric);
       const kit = cleanKit(fac.kit);
@@ -264,6 +272,8 @@ async function buildItemInternal(orgId: string, itemId: string, version?: string
       };
       await tx(async run => {
         await run("select id from kz_orgs where id=$1 for update", [orgId]);
+        const active = await run("select id from kz_content_items where id=$1 and org_id=$2 and status='generating' and meta->>'generationAttempt'=$3 for update",[item.id,orgId,item.meta.generationAttempt]);
+        if (!active.length) throw new Error("Эта попытка создания завершена; устаревший результат не сохранён.");
         const [usage] = await run<{ size: string }>("select coalesce(sum(size),0) size from kz_assets where org_id=$1 and not (item_id is not distinct from $2 and (position>=0 or position<=-10))", [orgId, item.id]);
         if (Number(usage.size) + photos.reduce((sum, p) => sum + p.final.data.length + p.background.data.length, 0) > ORG_QUOTA_BYTES) throw new Error("Достигнут лимит хранилища. Освободите место для слайдов.");
         await run("delete from kz_assets where org_id=$1 and item_id=$2 and (position>=0 or position<=-10)", [orgId, item.id]);
@@ -278,27 +288,27 @@ async function buildItemInternal(orgId: string, itemId: string, version?: string
     } else if (item.kind === "poll") {
       const po = item.meta?.pollOpts ?? { mode: "options", count: 4, multi: false };
       const poll = await genPoll(brandOf(fac, item.topic), fac.product, fac.niche, item.topic, item.hook, await settingsFor(orgId, fac, item.meta?.rubric), item.meta?.source, po);
-      await q("update kz_content_items set body=$2,meta=(meta-'client') || jsonb_build_object('poll',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, poll.caption, JSON.stringify({ question: poll.question, options: poll.options, mode: po.mode === "open" ? "open" : "options", multi: !!po.multi })]);
+      await persist("update kz_content_items set body=$2,meta=(meta-'client') || jsonb_build_object('poll',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, poll.caption, JSON.stringify({ question: poll.question, options: poll.options, mode: po.mode === "open" ? "open" : "options", multi: !!po.multi })]);
     } else if (item.kind === "email") {
       const em = await genEmail(brandOf(fac, item.topic), fac.product, fac.niche, item.topic, item.hook, await settingsFor(orgId, fac, item.meta?.rubric), item.meta?.source);
-      await q("update kz_content_items set body=$2,meta=(meta-'client') || jsonb_build_object('email',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, em.html, JSON.stringify(em.meta)]);
+      await persist("update kz_content_items set body=$2,meta=(meta-'client') || jsonb_build_object('email',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, em.html, JSON.stringify(em.meta)]);
     } else if (item.kind === "guide") {
       const g = await genGuide(brandOf(fac, item.topic), fac.product, fac.niche, item.topic, item.hook, item.meta?.source);
-      await q("update kz_content_items set body=$2,meta=(meta-'client') || jsonb_build_object('guide',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, g.html, JSON.stringify(g.meta)]);
+      await persist("update kz_content_items set body=$2,meta=(meta-'client') || jsonb_build_object('guide',$3::jsonb),status='ready',updated_at=now() where id=$1", [item.id, g.html, JSON.stringify(g.meta)]);
     } else if (item.kind === "infographic") {
       const st = await settingsFor(orgId, fac, item.meta?.rubric);
       const g = await genInfographic(brandOf(fac, item.topic), fac.product, fac.niche, item.topic, item.hook, st, item.meta?.source);
       await renderInfographicForItem(orgId, item.id, { title: g.title, subtitle: g.subtitle, layout: g.layout, blocks: g.blocks }, st.carouselStyle);
-      await q("update kz_content_items set body=$2,meta=meta-'client',status='ready',updated_at=now() where id=$1", [item.id, g.caption]);
+      await persist("update kz_content_items set body=$2,meta=meta-'client',status='ready',updated_at=now() where id=$1", [item.id, g.caption]);
     } else {
       const body = await genPost(brandOf(fac, item.topic), fac.product, fac.niche, item.topic, item.hook, item.kind, item.meta?.source, await settingsFor(orgId, fac, item.meta?.rubric), item.meta?.postType);
-      await q("update kz_content_items set body=$2,meta=meta-'client',status='ready',updated_at=now() where id=$1", [item.id, body]);
+      await persist("update kz_content_items set body=$2,meta=meta-'client',status='ready',updated_at=now() where id=$1", [item.id, body]);
     }
-    await q("update kz_content_items set cost_kop=$2 where id=$1", [item.id, cost]);
+    await persist("update kz_content_items set cost_kop=$2 where id=$1", [item.id, cost]);
   } catch (e) {
-    await refund(orgId, cost, "ошибка генерации материала", item.id);
+    await refund(orgId, cost, "ошибка генерации материала", item.id, chargeId);
     const error = (e as Error).message;
-    await q("update kz_content_items set status=$3,cost_kop=case when $3='ready' then cost_kop else 0 end,meta=(meta-'generationPending') || jsonb_build_object('generationError',$2::text),updated_at=now() where id=$1", [item.id, error.slice(0, 400), item.previous_status === 'ready' ? 'ready' : 'failed']);
+    await q("update kz_content_items set status=$3,cost_kop=case when $3='ready' then cost_kop else 0 end,meta=(meta-'generationPending') || jsonb_build_object('generationError',$2::text),updated_at=now() where id=$1 and meta->>'generationAttempt'=$4", [item.id, error.slice(0, 400), item.previous_status === 'ready' ? 'ready' : 'failed',item.meta.generationAttempt]);
     return { ok: false, error };
   }
   await attachSourceImage(orgId,item.id,item.meta?.source);
@@ -401,6 +411,13 @@ export async function enqueue(orgId: string, itemId: string): Promise<Result> {
   // SEO-статьи идут только на сайты (WordPress, webhook), обычные посты — только в соцсети
   const chans = await q<{ id: string }>("select id from kz_channels where org_id=$1 and status='active' and id = any($2::uuid[]) and brand_id=$6 and (case when $4::boolean then kind = any($3::text[]) else not (kind = any($5::text[])) end)", [orgId, row.channel_ids, SITE_CHANNELS, row.kind === "seo", ARTICLE_ONLY, row.brand_id]);
   if (!chans.length) return { ok: false, error: row.kind === "seo" ? "Для SEO-статей подключите канал WordPress или Webhook и выберите его в настройках публикации завода" : "У завода не выбраны каналы публикации. На странице завода в блоке «Публикация» нажмите на нужный канал (он сохраняется сразу). Для постов подходят Telegram, VK, MAX и Webhook" };
+  const unknown = await one("select id from kz_publications where org_id=$1 and item_id=$2 and status='unknown'",[orgId,itemId]);
+  if(unknown)return {ok:false,error:"Есть отправка без подтверждения. Проверьте канал и укажите результат в карточке материала."};
+  const quality=await materialQuality(orgId,itemId);
+  if(quality.requiresReview)return {ok:false,error:"Проверьте факты или повтор текста в карточке материала и подтвердите публикацию."};
+  const checks = await reviewPublication(orgId,itemId);
+  const issues = checks.filter(c=>chans.some(ch=>ch.id===c.id)).flatMap(c=>c.errors.map(e=>`${c.title}: ${e}`));
+  if(issues.length)return {ok:false,error:issues.join(". ")};
   await tx(async (run) => {
     for (const ch of chans) {
       await run(`insert into kz_publications(org_id,item_id,channel_id) values($1,$2,$3)
@@ -436,26 +453,36 @@ export function withSignature(body: string, kind: string, signature?: string): s
   return `${body.trimEnd()}\n\n${sig}`;
 }
 
-/** Отправка очереди. Строки захватываются `for update skip locked` — параллельные тики не пересекаются. */
-export async function processQueue(limit = 10, onlyItem?: string): Promise<{ sent: number; failed: number; retried: number }> {
-  // зависшие в sending (функцию убили по таймауту) возвращаем в очередь
-  await q("update kz_publications set status='queued', updated_at=now() where status='sending' and updated_at < now() - interval '10 minutes'");
-  const jobs = await q<{ id: string; org_id: string; item_id: string; channel_id: string; attempts: number }>(
+async function* claimPublications(limit:number,onlyItem?:string) {
+  for(let index=0;index<limit;index++) {
+    const jobs = await q<{ id: string; org_id: string; item_id: string; channel_id: string; attempts: number }>(
     `update kz_publications set status='sending', attempts=attempts+1, updated_at=now()
       where id in (select id from kz_publications where status='queued' and next_attempt_at <= now() and not exists (select 1 from kz_orgs so where so.id=kz_publications.org_id and so.suspended) ${onlyItem ? "and item_id=$2" : ""}
                     order by next_attempt_at limit $1 for update skip locked)
-      returning id,org_id,item_id,channel_id,attempts`, onlyItem ? [limit, onlyItem] : [limit]);
+      returning id,org_id,item_id,channel_id,attempts`, onlyItem ? [1, onlyItem] : [1]);
+    if(!jobs.length)return;
+    yield jobs[0];
+  }
+}
+/** Отправка очереди. Строки захватываются `for update skip locked` — параллельные тики не пересекаются. */
+export async function processQueue(limit = 10, onlyItem?: string): Promise<{ sent: number; failed: number; retried: number }> {
+  // После прерванной отправки результат проверяет человек: автоматический повтор мог бы создать дубль.
+  await q("update kz_publications set status='unknown',error='Отправка прервалась без подтверждения. Проверьте канал перед повтором.', updated_at=now() where status='sending' and updated_at < now() - interval '10 minutes'");
+  const jobs = claimPublications(limit,onlyItem);
   const out = { sent: 0, failed: 0, retried: 0 };
-  for (const j of jobs) {
-    const ch = await one<{ kind: string; credentials: unknown; signature: string }>("select kind,credentials,signature from kz_channels where id=$1 and org_id=$2 and brand_id=(select brand_id from kz_content_items where id=$3 and org_id=$2)", [j.channel_id, j.org_id, j.item_id]);
+  for await (const j of jobs) {
+    let deliveryStarted=false,itemTopic="материал";
+    const heartbeat=setInterval(()=>{void q("update kz_publications set updated_at=now() where id=$1 and status='sending' and attempts=$2",[j.id,j.attempts]).catch(()=>{});},30000);
+    try {
+    const ch = await one<{ kind: string; credentials: unknown; signature: string }>("select kind,credentials,signature from kz_channels where status='active' and id=$1 and org_id=$2 and brand_id=(select brand_id from kz_content_items where id=$3 and org_id=$2)", [j.channel_id, j.org_id, j.item_id]);
     const item = await one<{ topic: string; body: string; image_id: string | null; kind: string; meta: { seo?: { title: string; description: string; slug: string; keywords: string[] }; poll?: PollMeta; variants?: Record<string, string> } }>("select topic,body,image_id,kind,meta from kz_content_items where id=$1", [j.item_id]);
+    itemTopic=item?.topic||"материал";
     // инфографика — одна готовая картинка; у остальных материалов — картинка к посту (у карусели свои слайды)
     const infoAsset = item?.kind === "infographic" ? (await carouselAssets(j.item_id))[0] : undefined;
     const img = infoAsset ? await loadAsset(j.org_id, infoAsset.id) : item?.image_id && item.kind !== "carousel" ? await loadAsset(j.org_id, item.image_id) : null;
     // карусель: все слайды по порядку (загружаем только своими файлами организации)
     const slideAssets = item?.kind === "carousel" ? await carouselAssets(j.item_id) : [];
     const slides = item?.kind === "carousel" ? (await Promise.all(slideAssets.map((a) => loadAsset(j.org_id, a.id)))).filter((a): a is NonNullable<typeof a> => !!a).map((a) => ({ data: a.data, mime: a.mime })) : [];
-    try {
       if (item?.image_id && item.kind !== "carousel" && !img || infoAsset && !img || item?.kind === "carousel" && (!slides.length || slides.length !== slideAssets.length)) throw new PublishError("Изображения материала недоступны. Восстановите или создайте их заново перед публикацией.");
       const prov = ch && providerFor(ch.kind);
       if (!ch || !prov) throw new PublishError("Канал удалён или не поддерживается");
@@ -463,31 +490,37 @@ export async function processQueue(limit = 10, onlyItem?: string): Promise<{ sen
       const fx = item && item.kind !== "seo" ? await one<{ brief: unknown; name: string }>("select f.brief,b.name from kz_content_items i left join kz_factories f on f.id=i.factory_id and f.org_id=i.org_id and f.brand_id=i.brand_id join kz_brands b on b.id=i.brand_id and b.org_id=i.org_id where i.id=$1", [j.item_id]) : null;
       const st = cleanSettings(fx?.brief);
       const outText = await prepareLinks(withSignature(pollText(textForChannel(item?.body ?? "", item?.meta?.variants, ch.kind), item?.meta?.poll, ch.kind), item?.kind ?? "post", ch.signature), { orgId: j.org_id, itemId: j.item_id, channelId: j.channel_id, channelKind: ch.kind, ownLink: st.link, mode: st.linkMode, brandName: fx?.name ?? "" });
+      deliveryStarted=true;
       const r = await prov.publish({ text: outText, publicationId: j.id, imageUrls: slides.length ? slideAssets.map(a => pubImageUrl(a.id)).filter((u): u is string => !!u) : undefined, poll: hasOptions(item?.meta?.poll) && ch.kind === "telegram" ? item?.meta?.poll : undefined, image: img ? { data: img.data, mime: img.mime } : undefined, imageUrl: slides.length ? (slideAssets[0] ? pubImageUrl(slideAssets[0].id) : undefined) : img ? pubImageUrl(infoAsset?.id ?? item!.image_id!) : undefined, images: slides.length ? slides : undefined, article: item?.kind === "seo" && item.meta?.seo ? { ...item.meta.seo, keywords: item.meta.seo.keywords ?? [], html: publicizeImages(item.body) } : undefined }, ch.kind === "vk" ? await vkPublishingCredentials(j.org_id,j.channel_id,ch.credentials,!!img||slides.length>0) : await socialChannelCredentials(j.org_id, j.channel_id, ch.kind, ch.credentials));
-      await q("update kz_publications set status='published', external_url=$2, error=$3, published_at=now(), updated_at=now() where id=$1", [j.id, r.url, r.warning ?? null]);
+      await q("update kz_publications set status='published', external_url=$2, error=$3, external_id=$4,published_at=now(), updated_at=now() where id=$1", [j.id, r.url, r.warning ?? null, r.externalId]);
       out.sent++;
       void notify(j.org_id, { kind: "published", title: `Опубликовано: ${(item?.topic ?? "материал").slice(0, 90)}`, body: ch.kind === "vk" ? "ВКонтакте" : ch.kind === "telegram" ? "Telegram" : ch.kind === "max" ? "MAX" : ch.kind, href: r.url || (await itemLink(j.item_id)), dedupe: `pub:${j.id}` });
     } catch (e) {
-      const retryable = e instanceof PublishError ? e.retryable : true;
+      const uncertain = e instanceof PublishError ? e.uncertain : deliveryStarted;
+      const retryable = e instanceof PublishError ? e.retryable : false;
       const msg = (e as Error).message.slice(0, 500);
-      if (retryable && j.attempts < MAX_ATTEMPTS) {
+      if (uncertain) {
+        await q("update kz_publications set status='unknown',error=$2,updated_at=now() where id=$1", [j.id,msg]);
+        out.failed++;
+      } else if (retryable && j.attempts < MAX_ATTEMPTS) {
         await q("update kz_publications set status='queued', error=$2, next_attempt_at=now()+($3||' minutes')::interval, updated_at=now() where id=$1", [j.id, msg, String(5 * j.attempts)]);
         out.retried++;
       } else {
         await q("update kz_publications set status='failed', error=$2, updated_at=now() where id=$1", [j.id, msg]);
         out.failed++;
-        void notify(j.org_id, { kind: "publish_failed", title: `Не удалось опубликовать: ${(item?.topic ?? "материал").slice(0, 80)}`, body: msg.slice(0, 200), href: await itemLink(j.item_id), dedupe: `pubfail:${j.id}` });
+        void notify(j.org_id, { kind: "publish_failed", title: `Не удалось опубликовать: ${itemTopic.slice(0, 80)}`, body: msg.slice(0, 200), href: await itemLink(j.item_id), dedupe: `pubfail:${j.id}` });
       }
     }
+    finally { clearInterval(heartbeat); }
     await settleItem(j.item_id);
   }
   return out;
 }
 
 /** Итог по материалу: хоть одна публикация ушла → published; все упали → обратно в ready (можно повторить). */
-async function settleItem(itemId: string) {
+export async function settleItem(itemId: string) {
   const s = await one<{ pending: string; ok: string; bad: string }>(
-    `select count(*) filter (where status in ('queued','sending')) pending, count(*) filter (where status='published') ok,
+    `select count(*) filter (where status in ('queued','sending','unknown')) pending, count(*) filter (where status='published') ok,
             count(*) filter (where status='failed') bad from kz_publications where item_id=$1`, [itemId]);
   if (!s || Number(s.pending) > 0) return;
   if (Number(s.ok) > 0) await q("update kz_content_items set status='published', updated_at=now() where id=$1", [itemId]);
@@ -545,11 +578,9 @@ export async function tick(budgetMs = 200_000): Promise<TickReport> {
   const t0 = Date.now();
   const rep: TickReport = { stats: 0, comments: 0, sources: 0, fetched: 0, generated: 0, planned: 0, queued: 0, sent: 0, failed: 0, retried: 0, reaped: 0, errors: [] };
 
-  // 0) застрявшие генерации (функцию убили посреди запроса): возврат денег и статус failed
-  const stuck = await q<{ id: string; org_id: string; cost_kop: number }>(
-    "update kz_content_items set status='failed', cost_kop=0, updated_at=now() where status='generating' and updated_at < now() - interval '10 minutes' returning id,org_id,cost_kop");
-  for (const s of stuck) { if (s.cost_kop > 0) await refund(s.org_id, s.cost_kop, "генерация зависла", s.id); rep.reaped++; }
+  rep.reaped = await recoverGenerations();
 
+  const urgent=await processQueue(15);rep.sent+=urgent.sent;rep.failed+=urgent.failed;rep.retried+=urgent.retried;
   // 1) полный автомат: одобряем идеи заводов с approval=auto
   await q(`update kz_content_items i set status='approved', updated_at=now() from kz_factories f
             where i.factory_id=f.id and f.status='active' and f.approval='auto' and i.status='idea' and not exists (select 1 from kz_orgs so where so.id=f.org_id and so.suspended)`);
@@ -618,9 +649,10 @@ export async function tick(budgetMs = 200_000): Promise<TickReport> {
 
   // 5) отправка очереди
   const s = await processQueue(15);
-  rep.sent = s.sent; rep.failed = s.failed; rep.retried = s.retried;
+  rep.sent += s.sent; rep.failed += s.failed; rep.retried += s.retried;
   // отчёт последнего прохода — для раздела «Система» в админке платформы (виден, работает ли cron)
   await q("insert into kz_kv(key,value) values('last_tick',$1) on conflict(key) do update set value=excluded.value, updated_at=now()", [JSON.stringify({ ...rep, ms: Date.now() - t0 })]).catch(() => {});
+  try { const {checkOperations}=await import("./operations");await checkOperations(); } catch { /* monitor has its own scheduler as well */ }
   try { await runNotifyJobs(); } catch { /* уведомления необязательны */ }
   return rep;
 }
