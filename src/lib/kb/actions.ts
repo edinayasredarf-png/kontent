@@ -75,7 +75,7 @@ export async function saveProfileAction(f: FormData) {
 export async function saveStyleAction(f: FormData) {
   const brand = s(f, "brand"), c = await own(brand);
   const style = styleFromForm((k) => String(f.get(k) ?? ""));
-  await q(`insert into kz_brand_kb(brand_id,org_id,style) values($1,$2,$3) on conflict (brand_id) do update set style=excluded.style, updated_at=now()`, [brand, c.org.id, JSON.stringify(style)]);
+  await q(`insert into kz_brand_kb(brand_id,org_id,style_manual) values($1,$2,$3) on conflict (brand_id) do update set style_manual=excluded.style_manual, updated_at=now()`, [brand, c.org.id, JSON.stringify(style)]);
   back(brand, undefined, "Стиль сохранён");
 }
 
@@ -110,3 +110,5 @@ export async function deleteKnowledgeAction(_: unknown, f: FormData) {
   revalidatePath("/app", "layout");
   redirect("/app/knowledge");
 }
+
+export async function resetStyleOverridesAction(f:FormData){const brand=s(f,'brand'),c=await own(brand);await q("update kz_brand_kb set style_manual='{}'::jsonb,updated_at=now() where brand_id=$1 and org_id=$2",[brand,c.org.id]);back(brand,undefined,'Применён стиль, изученный по документам');}

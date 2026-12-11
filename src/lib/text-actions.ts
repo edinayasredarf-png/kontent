@@ -1,17 +1,18 @@
 "use server";
+import {materialEditorial,factoryEditorial} from "./editorial/context";
 import {one} from "./db";
 import {sourcePrompt,type MaterialSource} from "./source-context";
 import { requireCtx, requireWriter } from "./auth";
 import { q } from "./db";
 import { aiEditText, isEditOp } from "./text-tools";
 
-export async function aiEditTextAction(text: string, op: string, instruction?: string, itemId?:string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function aiEditTextAction(text: string, op: string, instruction?: string, itemId?:string,factoryId?:string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const c = await requireWriter();
   if (!isEditOp(String(op))) return { ok: false, error: "Неизвестная команда" };
   const item=itemId?await one<{topic:string;hook:string;meta:{source?:MaterialSource}}>("select topic,hook,meta from kz_content_items where id::text=$1 and org_id=$2",[String(itemId),c.org.id]):null;
   if(itemId&&!item)return {ok:false,error:"Материал не найден"};
-  const context=item?`Тема материала: ${item.topic}\nВыбранный хук: ${item.hook}\n${sourcePrompt(item.meta.source)}`:"";
-  return aiEditText(c.org.id, String(text ?? ""), op as never, String(instruction ?? ""),context);
+  const context=item?(await materialEditorial(c.org.id,String(itemId))).context:factoryId?(await factoryEditorial(c.org.id,factoryId)).context:"";
+  return aiEditText(c.org.id, String(text ?? ""), op as never, String(instruction ?? ""),context,itemId);
 }
 
 export interface NewsHit { id: string; title: string; body: string; source: string; at: string; url: string }

@@ -12,6 +12,7 @@ export interface Profile {
   avoid: string[];
 }
 export interface StyleGuide {
+  author?: string; purpose?:string; badSamples?:string[];
   voice: string; person: string; sentence: string; formatting: string;
   structure: string[]; openings: string[]; closings: string[]; like: string[]; dislike: string[]; rules: string[]; samples: string[];
 }
@@ -35,6 +36,7 @@ export function cleanProfile(raw: unknown): Profile {
 export function cleanStyle(raw: unknown): StyleGuide {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return {
+    author:s(o.author,500),purpose:s(o.purpose,700),badSamples:strs(o.badSamples,6,600),
     voice: s(o.voice, 1200), person: s(o.person, 300), sentence: s(o.sentence, 400), formatting: s(o.formatting, 500),
     structure: strs(o.structure, 10), openings: strs(o.openings, 8, 200), closings: strs(o.closings, 8, 200), like: strs(o.like, 20, 60), dislike: strs(o.dislike, 20, 60), rules: strs(o.rules, 15), samples: strs(o.samples, 4, 500),
   };
@@ -42,4 +44,4 @@ export function cleanStyle(raw: unknown): StyleGuide {
 export const emptyProfile = (): Profile => cleanProfile({});
 export const emptyStyle = (): StyleGuide => cleanStyle({});
 export const profileIsEmpty = (p: Profile) => !p.about && !p.products.length && !p.usp.length && !p.advantages.length && !p.proof.length;
-export const styleIsEmpty = (s2: StyleGuide) => !s2.voice && !s2.rules.length && !s2.structure.length;
+export const styleIsEmpty = (s2: StyleGuide) => !Object.values(s2).some(v=>Array.isArray(v)?v.length:!!v);

@@ -7,7 +7,7 @@ import { PollPreview } from "./PostPreview";
 import { POLL_MAX, POLL_MIN, type PollMeta } from "@/lib/poll-format";
 
 /** Опрос в окне материала: вводный текст, вопрос, варианты ответа (или открытый вопрос без вариантов) и предпросмотр по площадкам. Поля уходят в форму черновика. */
-export function PollEditor({ lead, poll, kinds, name, price }: { lead: string; poll: PollMeta | null; kinds: string[]; name: string; price: string }) {
+export function PollEditor({ lead, poll, kinds, name, price, itemId }: { lead: string; poll: PollMeta | null; kinds: string[]; name: string; price: string;itemId?:string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(lead);
   const [question, setQuestion] = useState(poll?.question ?? "");
@@ -24,7 +24,7 @@ export function PollEditor({ lead, poll, kinds, name, price }: { lead: string; p
       <div>
         <label className="label">Вводный текст (необязательно)</label>
         <AutoTextarea ref={ref} name="body" value={text} rows={3} onChange={(e) => setText(e.target.value)} className="input !rounded-2xl !bg-surface text-sm leading-6" />
-        <div className="mt-2"><AiTextTools getText={() => ref.current?.value ?? text} setText={apply} price={price} /></div>
+        <div className="mt-2"><AiTextTools itemId={itemId} getText={() => ref.current?.value ?? text} setText={apply} price={price} /></div>
       </div>
       <div>
         <label className="label">Вопрос</label>

@@ -84,7 +84,7 @@ export async function DraftHost({ orgId, ids, returnTo, err, note, free, embedde
               <form action={it.kind === "poll" ? saveDraftPollAction : saveDraftTextAction} className="space-y-2">
                 {hid(it.id)}
                 {it.kind === "poll"
-                  ? <PollEditor lead={it.body} poll={it.poll} kinds={it.channels.filter((c) => c.on).map((c) => c.kind)} name={brands.find((b) => b.id === it.factory_id)?.name ?? "Ваш канал"} price={free ? "" : rub(PRICES.edit)} />
+                  ? <PollEditor itemId={it.id} lead={it.body} poll={it.poll} kinds={it.channels.filter((c) => c.on).map((c) => c.kind)} name={brands.find((b) => b.id === it.factory_id)?.name ?? "Ваш канал"} price={free ? "" : rub(PRICES.edit)} />
                   : ["seo", "email", "guide"].includes(it.kind)
                   ? <ArticleEditor itemId={it.id} kind={it.kind} initial={it.body} seo={it.seo} title={it.topic} imagePrice={rub(PRICES.image)} imagePriceKop={PRICES.image} free={free} lead={it.lead} brandName={brands.find((b) => b.id === it.factory_id)?.name ?? ""} editPrice={free ? "" : rub(PRICES.edit)} imgOpts={it.imgOpts} />
                   : <DraftBodyEditor itemId={it.id} storeKey={it.id} initial={it.body} images={it.slides.length ? it.slides.map((sid) => `/api/assets/${sid}`) : it.image_id ? [`/api/assets/${it.image_id}`] : []}

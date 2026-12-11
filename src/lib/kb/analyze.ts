@@ -7,6 +7,8 @@ import { kbBlock } from "./use";
 
 export interface DocRow { id: string; kind: string; title: string; text: string; use_style: boolean; digest: unknown; chars: number }
 
+export const styleDocumentsHash=(docs:Pick<DocRow,'id'|'text'>[])=>createHash('sha256').update(JSON.stringify(docs.map(d=>[d.id,createHash('sha256').update(d.text).digest('hex')]))).digest('hex');
+
 const PROFILE_SHAPE = `{"about":"чем занимается компания, 2-4 предложения","mission":"","products":[{"name":"","desc":""}],"audience":[{"segment":"","needs":""}],"usp":["уникальные предложения"],"advantages":["чем лучше других, конкретно"],"competitors":[{"name":"","weakness":"","edge":"чем мы отличаемся"}],"proof":["факты, цифры, кейсы, награды, сроки, цены — только из текста"],"objections":[{"q":"возражение клиента","a":"как отвечаем"}],"faq":[{"q":"","a":""}],"terms":[{"term":"как мы называем","meaning":""}],"avoid":["что нельзя утверждать"]}`;
 
 const SYS_DIGEST = `Ты аналитик бренда. По материалу компании составь структурированную выжимку для базы знаний. Правила: только факты из текста, ничего не выдумывай; если раздела нет в тексте — оставь пустым; формулировки короткие и конкретные; цифры, названия, сроки сохраняй точно. Ответ — один JSON-объект без пояснений и markdown формата: ${PROFILE_SHAPE}`;
@@ -94,7 +96,7 @@ export async function analyzeBrand(orgId: string, brandId: string, opts: { force
     } catch (e) { if (e instanceof InsufficientFunds) res.error ??= "Недостаточно средств для сведения профиля; сохранён упрощённый"; }
   }
   const styleDocs = docs.filter((d) => d.use_style);
-  const hash = createHash("sha1").update(styleDocs.map((d) => d.id + d.chars).join(",")).digest("hex");
+  const hash = styleDocumentsHash(styleDocs);
   const cur = await one<{ style_hash: string | null; style: unknown }>("select style_hash,style from kz_brand_kb where brand_id=$1", [brandId]);
   let style = cleanStyle(cur?.style);
   let newHash = cur?.style_hash ?? null;
@@ -118,7 +120,7 @@ export async function analyzeBrand(orgId: string, brandId: string, opts: { force
 
 /** Проверка стиля: короткий пост на заданную тему по базе знаний. */
 export async function testStyle(orgId: string, brandId: string, topic: string): Promise<string> {
-  const kb = await one<{ profile: unknown; style: unknown }>("select profile,style from kz_brand_kb where brand_id=$1 and org_id=$2", [brandId, orgId]);
+  const kb = await one<{ profile: unknown; style: unknown }>("select profile,(style||style_manual) style from kz_brand_kb where brand_id=$1 and org_id=$2", [brandId, orgId]);
   if (!kb) throw new Error("Сначала проанализируйте материалы");
   const block = kbBlock(cleanProfile(kb.profile), cleanStyle(kb.style), topic);
   if (!block) throw new Error("База знаний пуста");

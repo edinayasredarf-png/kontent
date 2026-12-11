@@ -1,3 +1,4 @@
+import {EditorialMetrics} from "@/components/EditorialMetrics";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FileText, Link2, Sparkles, Trash2, PenLine } from "lucide-react";
@@ -19,7 +20,7 @@ import { KB_LIMITS } from "@/lib/kb/ingest";
 import { loadKb } from "@/lib/kb/use";
 import { profileToForm, styleToForm } from "@/lib/kb/edit";
 import { emptyProfile, emptyStyle, profileIsEmpty, styleIsEmpty } from "@/lib/kb/types";
-import { renameKnowledgeAction, addLinksAction, addTextDocAction, analyzeAction, deleteDocAction, saveProfileAction, saveStyleAction, toggleStyleAction } from "@/lib/kb/actions";
+import { resetStyleOverridesAction, renameKnowledgeAction, addLinksAction, addTextDocAction, analyzeAction, deleteDocAction, saveProfileAction, saveStyleAction, toggleStyleAction } from "@/lib/kb/actions";
 import { PRICES, tokens as rub } from "@/lib/wallet";
 
 export const dynamic = "force-dynamic";
@@ -162,6 +163,9 @@ export default async function Knowledge({ params, searchParams }: { params: Prom
             <form action={saveStyleAction}>
               <input type="hidden" name="brand" value={id} />
               <Sec title="Как мы пишем" hint="Заполняется по материалам, помеченным «Образец стиля». Правки сохраняются и учитываются в каждом тексте." />
+              <F label="Кто говорит: компания, эксперт или основатель; мы/я" name="author" v={st.author} />
+              <F label="Редакционная задача: какую пользу даём читателю" name="purpose" v={st.purpose} />
+              <F label="Как писать нельзя и почему (по одному примеру на строку)" name="badSamples" v={st.badSamples} />
               <F label="Голос и характер" name="voice" v={st.voice} />
               <F label="Обращение к читателю" name="person" v={st.person} />
               <F label="Фразы, абзацы, ритм" name="sentence" v={st.sentence} />
@@ -175,6 +179,7 @@ export default async function Knowledge({ params, searchParams }: { params: Prom
               <F label="Характерные фрагменты (через пустую строку)" name="samples" v={st.samples} />
               {write && <div className="pt-5"><SubmitButton className="btn-rect">Сохранить</SubmitButton></div>}
             </form>
+            {write&&<><p className="mt-3 text-xs text-ink3">Ручные настройки сохраняются при повторном анализе.</p><form action={resetStyleOverridesAction} className="mt-2"><input type="hidden" name="brand" value={id}/><SubmitButton className="btn btn-ghost">Использовать изученный стиль</SubmitButton></form></>}
             {write && hasKb && (
               <>
                 <Sec title="Проверить стиль" hint="Пробный текст в вашей манере письма: так видно, насколько хорошо разобран стиль." />
@@ -184,6 +189,7 @@ export default async function Knowledge({ params, searchParams }: { params: Prom
           </>
         )}
       </div>
-    </>
+    <EditorialMetrics orgId={c.org.id} brandId={id} write={write}/>
+</>
   );
 }

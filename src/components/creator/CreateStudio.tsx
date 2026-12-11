@@ -305,7 +305,7 @@ export function CreateStudio({ factories, scoped = false, startFactory, startKin
             <div className="flex flex-wrap items-center gap-3">
               <button type="button" className="btn btn-ghost" onClick={resetFlow}><ArrowLeft size={15} />Изменить запрос</button>
               <button type="button" className="btn btn-accent" disabled={short || noModel} onClick={() => (isCar && plan ? run(plan.slides.map((_, i) => i)) : makeText())}>
-                <Sparkles size={15} />{isCar && plan ? `Создать ${plan.slides.length} ${plan.slides.length < 5 ? "слайда" : "слайдов"}` : `Создать ${t.noun}`} · {operationFree ? "Безлимит модели" : rub(total)}</button>
+                <Sparkles size={15} />{isCar && plan ? `Создать ${plan.slides.length} ${plan.slides.length < 5 ? "слайда" : "слайдов"}` : `Создать ${t.noun}`} · {operationFree ? "Безлимит модели" : rub(total)}</button><p className="mt-2 text-xs text-ink3">Текст создаётся с учётом голоса бренда и источников. Редакторская проверка и до одного автоисправления включены в цену; готовые слайды проверяются без изменения изображений.</p>
               {short && <span className="text-sm text-bad">Не хватает {rub(total - balanceKop)}. <Link href="/app/billing" className="underline">Пополнить</Link></span>}
             </div>
           </div>

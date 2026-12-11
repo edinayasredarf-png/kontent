@@ -48,7 +48,7 @@ export function CreateMaterialForm({ factoryId, kinds, labels, defaultKind, crea
             <NewsPicker onPick={(n) => { setNewsId(n.id); setTopic(`${n.title}\n\n${n.body}`.trim()); setTextmode("ai"); }} />
             {topic.length > 0 && <span className="ml-auto text-xs text-ink3">Знаков: {topic.length}</span>}
           </div>
-          {topic.trim().length >= 20 && <AiTextTools getText={() => topicRef.current?.value ?? topic} setText={setTopic} price={editPrice} />}
+          {topic.trim().length >= 20 && <AiTextTools factoryId={factoryId} getText={() => topicRef.current?.value ?? topic} setText={setTopic} price={editPrice} />}
           {longText && (
             <div className="space-y-1.5 rounded-2xl bg-tile p-3">
               <span className="label">Что сделать с этим текстом</span>
@@ -104,7 +104,7 @@ export function CreateMaterialForm({ factoryId, kinds, labels, defaultKind, crea
       <SubmitButton className="btn btn-accent h-12 w-full justify-center text-[15px]">{source ? <Layers size={16} /> : <Sparkles size={16} />}{source ? "Разобрать на материалы" : "Создать"}</SubmitButton>
       <p className="text-xs text-ink3">{source
         ? `Сервис выделит разные мысли и предложит материалы с отдельным углом подачи; тексты потом пишутся по фактам исходника. ${sourcePrice} Идеи встанут в план на ближайшие свободные дни.`
-        : priceHint}</p>
+        : priceHint}</p><p className="text-xs text-ink3">Стиль бренда, источники и редакторская проверка с одним возможным автоисправлением включены в указанную стоимость создания текста.</p>
     </form>
   );
 }

@@ -137,7 +137,7 @@ export async function ItemModal({ orgId, id, returnTo, err, note, canWrite }: { 
         </section>}
         {(!canWrite || !editable) && text && <div className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-2xl bg-tile p-4 text-sm leading-6">{text}</div>}
 
-        <MaterialQuality orgId={orgId} id={id} editable={canWrite&&editable}/>{canWrite&&<PublicationPreflight id={id}/>}
+        <MaterialQuality orgId={orgId} id={id} editable={canWrite}/>{canWrite&&<PublicationPreflight id={id}/>}
         {canWrite&&pubs.filter(p=>p.status==="unknown").map(p=><div key={p.id} className="rounded-2xl bg-warn-soft p-4"><p className="mb-3 text-sm">Проверьте канал «{p.channel}»: пост мог уже выйти. Повторная отправка заблокирована до подтверждения.</p><Form action={resolveDeliveryAction} submit="Подтвердить результат"><input type="hidden" name="publication" value={p.id}/><select name="result" className="input"><option value="published">Пост вышел</option><option value="retry">Поста нет — отправить повторно</option></select><input name="url" type="url" className="input" placeholder="HTTPS-ссылка, если пост вышел"/><label className="flex gap-2 text-sm"><input type="checkbox" name="confirmed" required/>Я проверил канал и подтверждаю выбранный результат</label></Form></div>)}
         {pubs.length > 0 && (
           <div className="space-y-1.5 rounded-2xl bg-tile p-4 text-sm">

@@ -23,7 +23,7 @@ COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/scripts/pg.mjs /app/scripts/release-migrate.mjs /app/scripts/start.sh ./scripts/
 COPY --from=builder --chown=node:node /app/src/lib/timewebCa.ts ./src/lib/timewebCa.ts
-COPY --from=builder --chown=node:node /app/db/043_delivery_safety.sql ./db/043_delivery_safety.sql
+COPY --from=builder --chown=node:node /app/db/043_delivery_safety.sql /app/db/044_editorial.sql ./db/
 USER node
 EXPOSE 3000
 CMD ["sh", "/app/scripts/start.sh"]

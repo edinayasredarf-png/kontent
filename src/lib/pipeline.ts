@@ -1,11 +1,17 @@
+import {reviewDraft} from "./editorial/review";
+import {chatRaw} from "./ai";
+import {observeMaterialImages} from "./editorial/media";
+import {materialEditorial} from "./editorial/context";
+import {newEditorialScope,withEditorial,editorialScope} from "./editorial/runtime";
+import {recordEditorial} from "./editorial/store";
 import { materialQuality } from "./content-quality";
 import { reviewPublication } from "./publication-review";
 import { recoverGenerations } from "./generation-recovery";
 import { socialChannelCredentials } from "./social-channel-credentials";
 import {planBases,type PlanBase} from "./plan-bases";
 import {loadPlanEvidence,evidenceSource} from "./plan-evidence";
-import {ensureMaterialSource,attachSourceImage} from "./material-source";
-import {sourcePrompt} from "./source-context";
+import {ensureMaterialSource,attachSourceImage,readSourceDocument} from "./material-source";
+import {sourcePrompt,snapshotSource,type SourceDocument} from "./source-context";
 import { vkPublishingCredentials } from "./vk-channel-token";
 import { IMAGE_KINDS } from "./item-images";
 import { imageModels } from "./creator/models";
@@ -52,7 +58,7 @@ export interface FactoryRow {
 
 export async function loadFactory(orgId: string, id: string): Promise<FactoryRow | null> {
   return one<FactoryRow>(
-    `select f.id,f.org_id,f.brand_id,f.name,f.niche,f.product,f.formats,b.description,b.audience,b.tone,b.rules,b.name brand_name,f.brief,b.kit,k.profile kb_profile,k.style kb_style
+    `select f.id,f.org_id,f.brand_id,f.name,f.niche,f.product,f.formats,b.description,b.audience,b.tone,b.rules,b.name brand_name,f.brief,b.kit,k.profile kb_profile,(coalesce(k.style,'{}'::jsonb)||coalesce(k.style_manual,'{}'::jsonb)) kb_style
        from kz_factories f join kz_brands b on b.id=f.brand_id left join kz_brand_kb k on k.brand_id=b.id and k.org_id=f.org_id where b.org_id=f.org_id and f.id=$1 and f.org_id=$2`, [id, orgId]);
 }
 /** Бренд для подсказки модели; с базой знаний (профиль и стиль), отобранной под тему. */
@@ -132,16 +138,16 @@ export async function repurposeSource(orgId: string, factoryId: string, o: { url
   if (!kinds.length) return { ok: false, error: "У завода нет форматов для постов или каруселей. Включите «Пост» или «Карусель» в настройках завода." };
 
   let title = "", text = (o.text ?? "").replace(/\r/g, "").trim(), url = (o.url ?? "").trim();
+  let media:SourceDocument['media']=[];
   if (url) {
     try {
-      const page = await safeFetchText(url, { maxBytes: 3_000_000 });
-      title = htmlTitle(page.text);
-      text = /<(html|body|p|div)\b/i.test(page.text) ? htmlToText(page.text) : page.text.trim();
-      url = page.url;
+      const document=await readSourceDocument({title:'Материал по ссылке',url});
+      if(document.status!=='full')throw Error('Полный текст источника недоступен');
+      title=document.title;text=document.body;url=document.url;media=document.media;
     } catch (e) { return { ok: false, error: `Не удалось открыть страницу: ${(e as Error).message}` }; }
   }
   if (text.length < MIN_SOURCE) return { ok: false, error: url ? "На странице слишком мало текста. Вставьте текст статьи вручную." : `Текст слишком короткий: нужно хотя бы ${MIN_SOURCE} знаков` };
-  text = text.slice(0, MAX_SOURCE);
+  if(text.length>1500000)return{ok:false,error:"Источник больше 1,5 млн знаков. Разделите документ на материалы; текст не был обрезан и токены не списаны."};
   if (!title) title = text.split("\n").find((l) => l.trim().length > 8)?.trim().slice(0, 120) ?? "Исходный материал";
 
   const cost = PRICES.idea * count;
@@ -151,7 +157,7 @@ export async function repurposeSource(orgId: string, factoryId: string, o: { url
     const st = await settingsFor(orgId, fac), types = st.postTypes;
     const used = (await q<{ topic: string }>("select topic from kz_content_items where factory_id=$1 order by created_at desc limit 40", [factoryId])).map((x) => x.topic);
     const system = "Ты контент-стратег. Отвечай ТОЛЬКО валидным JSON-массивом, без пояснений и без markdown.";
-    const user = `${brandBlock(brandOf(fac, title), fac.product, fac.niche)}\nИсходный материал «${title}»:\n---\n${text.slice(0, 9000)}\n---\n` +
+    const user = `${brandBlock(brandOf(fac, title), fac.product, fac.niche)}\nИсходный материал «${title}»:\n---\n${sourcePrompt({title,url,body:text})}\n---\n` +
       `Разбери его на ровно ${count} разных материалов для соцсетей. У каждого свой угол и своя мысль из исходника (факт, цифра, ошибка, совет, вывод, вопрос), без повторов между материалами. ` +
       `Не придумывай ничего, чего нет в исходнике.\nДопустимые форматы: ${kinds.join(", ")} (карусель — для списков и последовательностей; пост — для одной мысли).\n` +
       (used.length ? `Уже есть в плане, не повторять:\n- ${used.slice(0, 40).join("\n- ")}\n` : "") +
@@ -168,7 +174,7 @@ export async function repurposeSource(orgId: string, factoryId: string, o: { url
       for (let i = 0; i < angles!.length; i++) {
         const a = angles![i];
         // в источник каждого материала кладём его угол и сам текст: пост пишется по фактам исходника, а не по домыслам модели
-        const source = { title, url: url || "текст, предоставленный автором", body: `Основная мысль этого материала: ${a.angle || a.topic}\n\nИсходный текст:\n${text}` };
+        const source = snapshotSource([{title,url,body:text,media,status:"full"}],`Основная мысль этого материала: ${a.angle || a.topic}`);
         await run("insert into kz_content_items(org_id,factory_id,brand_id,kind,topic,hook,planned_for,meta) values($1,$2,$3,$4,$5,$6,$7,$8)",
           [orgId, factoryId, fac.brand_id, a.kind, a.topic, a.hook, dates[i], JSON.stringify({ source, repurposed: true, ...(a.type ? { postType: a.type } : {}) })]);
       }
@@ -193,7 +199,20 @@ export async function brandNotes(orgId: string, brandId: string) {
 /** Материал: атомарный захват (два воркера не спишут деньги дважды) → списание → генерация. */
 export async function buildItem(orgId: string, itemId: string, version?: string): Promise<Result> {
   const row = await one<{ model: string | null }>("select meta->>'textModel' model from kz_content_items where id=$1 and org_id=$2", [itemId, orgId]);
-  return row?.model ? withCreatorTextModel(row.model, () => buildItemInternal(orgId, itemId, version)) : buildItemInternal(orgId, itemId, version);
+  const scope=newEditorialScope("",'create',{orgId,itemId});
+  const heartbeat=setInterval(()=>{if(scope.attempt)void q("update kz_content_items set updated_at=now() where id=$1 and org_id=$2 and status='generating' and meta->>'generationAttempt'=$3",[itemId,orgId,scope.attempt]).catch(()=>{});},30000);
+  try{return await withEditorial(scope,async()=>{
+    const result=await (row?.model ? withCreatorTextModel(row.model, () => buildItemInternal(orgId, itemId, version)) : buildItemInternal(orgId, itemId, version));
+    if(result.ok){const current=await one<{brand_id:string;body:string;cost_kop:number}>("select brand_id,body,cost_kop from kz_content_items where id=$1 and org_id=$2 and meta->>'generationAttempt'=$3",[itemId,orgId,scope.attempt]);if(current){
+      const final=await one<{meta:Record<string,unknown>;kind:string}>("select meta,kind from kz_content_items where id=$1 and org_id=$2",[itemId,orgId]);
+      scope.outputMeta=final?.meta;
+      const checked=await reviewDraft((s,u,o)=>row?.model?withCreatorTextModel(row.model,()=>chatRaw('post',s,u,o)):chatRaw('post',s,u,o),JSON.stringify({body:current.body,carousel:final?.meta.carousel,poll:final?.meta.poll,seo:final?.meta.seo,email:final?.meta.email,guide:final?.meta.guide,infographic:final?.meta.infographic}),'Ты проверяешь готовый материал целиком, включая метаданные, вопросы и слайды. Не меняй уже готовые изображения.',`Итоговая проверка формата ${final?.kind}: факты, голос бренда и выполнение задания. Не требуй рекламный призыв, если он не задан.`,scope.context,false);
+      const checks=scope.reports.reduce((s,r)=>s+r.checks,0),repairs=scope.reports.reduce((s,r)=>s+r.repairs,0);
+      scope.reports=[{...checked.report,status:checked.report.status==='passed'&&repairs>0?'repaired':checked.report.status,checks:checks+checked.report.checks,repairs}];
+      await recordEditorial(scope,current.brand_id,'',current.body,current.cost_kop);
+    }}
+    return result;
+  });}finally{clearInterval(heartbeat);}
 }
 async function buildItemInternal(orgId: string, itemId: string, version?: string): Promise<Result> {
   try { const source=await ensureMaterialSource(orgId,itemId); if(source?.documents?.length&&source.documents.every(d=>d.status!=="full" && d.body.trim().length<120))return {ok:false,error:"Источник временно не отвечает и не предоставил достаточно текста. Мы повторили загрузку автоматически. Повторите создание позже; токены не списаны."}; } catch { return {ok:false,error:"Не удалось восстановить исходный контекст. Повторите загрузку источника."}; }
@@ -203,11 +222,12 @@ async function buildItemInternal(orgId: string, itemId: string, version?: string
         and (status in ('idea','approved','failed') or ($3::timestamptz is not null and status in ('ready','rejected')))
         and ($3::timestamptz is null or updated_at=$3) for update
       )
-      update kz_content_items i set status='generating', updated_at=now(), meta=(i.meta-'generationError'-'generationChargeId'-'generationUnits'-'recoveryPending')||jsonb_build_object('generationAttempt',gen_random_uuid()::text)
+      update kz_content_items i set status='generating', updated_at=now(), meta=(i.meta-'generationError'-'generationChargeId'-'generationUnits'-'recoveryPending')||jsonb_build_object('generationAttempt',gen_random_uuid()::text,'editorialPending',true)
       from candidate where i.id=candidate.id
       returning i.id,i.factory_id,i.brand_id,i.kind,i.topic,i.hook,i.meta,candidate.status previous_status`, [itemId, orgId, version ?? null]);
   if (!item) return { ok: false, error: "Материал уже обрабатывается или недоступен" };
-  const revert = () => q("update kz_content_items set status=$2, updated_at=now() where id=$1 and status='generating' and meta->>'generationAttempt'=$3", [item.id, item.previous_status,item.meta.generationAttempt]);
+  if(editorialScope())editorialScope()!.attempt=item.meta.generationAttempt;
+  const revert = () => q("update kz_content_items set status=$2,meta=meta-'editorialPending', updated_at=now() where id=$1 and status='generating' and meta->>'generationAttempt'=$3", [item.id, item.previous_status,item.meta.generationAttempt]);
   if (!aiReady()) { await revert(); return { ok: false, error: "AI Gateway не настроен" }; }
   const fac = await loadFactory(orgId, item.factory_id);
   if (!fac || fac.brand_id !== item.brand_id) { await revert(); return { ok: false, error: "Бренд материала не совпадает с брендом завода. Проверьте привязку материала." }; }
@@ -232,6 +252,8 @@ async function buildItemInternal(orgId: string, itemId: string, version?: string
     if (!rows.length) throw new Error("Попытка создания прервана. Устаревший результат не сохранён.");
   };
   try {
+    await observeMaterialImages(orgId,itemId);
+    const editorial=await materialEditorial(orgId,itemId,'create');if(editorialScope()){editorialScope()!.context=editorial.context;editorialScope()!.parts=editorial.parts;}
     if (item.kind === "seo") {
       // тема идеи — поисковый запрос, хук — угол статьи; тело — готовый HTML, SEO-поля — в meta.seo
       const art = await genSeoArticle(brandOf(fac, item.topic), fac.product, fac.niche, item.topic, item.hook, item.meta?.source);
@@ -308,7 +330,7 @@ async function buildItemInternal(orgId: string, itemId: string, version?: string
   } catch (e) {
     await refund(orgId, cost, "ошибка генерации материала", item.id, chargeId);
     const error = (e as Error).message;
-    await q("update kz_content_items set status=$3,cost_kop=case when $3='ready' then cost_kop else 0 end,meta=(meta-'generationPending') || jsonb_build_object('generationError',$2::text),updated_at=now() where id=$1 and meta->>'generationAttempt'=$4", [item.id, error.slice(0, 400), item.previous_status === 'ready' ? 'ready' : 'failed',item.meta.generationAttempt]);
+    await q("update kz_content_items set status=$3,cost_kop=case when $3='ready' then cost_kop else 0 end,meta=(meta-'generationPending'-'editorialPending') || jsonb_build_object('generationError',$2::text),updated_at=now() where id=$1 and meta->>'generationAttempt'=$4", [item.id, error.slice(0, 400), item.previous_status === 'ready' ? 'ready' : 'failed',item.meta.generationAttempt]);
     return { ok: false, error };
   }
   await attachSourceImage(orgId,item.id,item.meta?.source);
@@ -475,8 +497,9 @@ export async function processQueue(limit = 10, onlyItem?: string): Promise<{ sen
     const heartbeat=setInterval(()=>{void q("update kz_publications set updated_at=now() where id=$1 and status='sending' and attempts=$2",[j.id,j.attempts]).catch(()=>{});},30000);
     try {
     const ch = await one<{ kind: string; credentials: unknown; signature: string }>("select kind,credentials,signature from kz_channels where status='active' and id=$1 and org_id=$2 and brand_id=(select brand_id from kz_content_items where id=$3 and org_id=$2)", [j.channel_id, j.org_id, j.item_id]);
-    const item = await one<{ topic: string; body: string; image_id: string | null; kind: string; meta: { seo?: { title: string; description: string; slug: string; keywords: string[] }; poll?: PollMeta; variants?: Record<string, string> } }>("select topic,body,image_id,kind,meta from kz_content_items where id=$1", [j.item_id]);
+    const item = await one<{ topic: string; body: string; image_id: string | null; kind: string; meta: { seo?: { title: string; description: string; slug: string; keywords: string[] }; poll?: PollMeta; variants?: Record<string, string>;editorial?:unknown;editorialPending?:boolean;editorialRejectedHash?:string } }>("select topic,body,image_id,kind,meta from kz_content_items where id=$1", [j.item_id]);
     itemTopic=item?.topic||"материал";
+    if(item&&(item.meta.editorial||item.meta.editorialPending||item.meta.editorialRejectedHash)){const quality=await materialQuality(j.org_id,j.item_id);if(quality.requiresReview)throw new PublishError('Редакторская проверка не подтверждена для текущего текста. Проверьте материал перед отправкой.');}
     // инфографика — одна готовая картинка; у остальных материалов — картинка к посту (у карусели свои слайды)
     const infoAsset = item?.kind === "infographic" ? (await carouselAssets(j.item_id))[0] : undefined;
     const img = infoAsset ? await loadAsset(j.org_id, infoAsset.id) : item?.image_id && item.kind !== "carousel" ? await loadAsset(j.org_id, item.image_id) : null;

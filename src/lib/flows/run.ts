@@ -96,7 +96,7 @@ export async function processFlow(flow: FlowRow, limit = 8): Promise<{ processed
   const brand = await brandOf(flow.org_id, flow.brand_id);
   if (!brand || !flow.source_ids.length) return { processed: 0, stopped: false };
   const items = await q<Feed>(
-    `select k.id,k.title,k.body,k.url,k.published_at,k.media from kz_feed_items k
+    `select k.id,k.title,coalesce(k.full_text,k.body) body,k.url,k.published_at,k.media from kz_feed_items k
       where k.org_id=$1 and k.source_id = any($2::uuid[]) and k.published_at > now() - ($3 || ' hours')::interval
         and not exists (select 1 from kz_flow_items fi where fi.flow_id=$4 and fi.feed_item_id=k.id)
       order by k.published_at asc limit $5`, [flow.org_id, flow.source_ids, String(s.maxAgeHours), flow.id, limit]);
@@ -126,8 +126,8 @@ async function attachImage(orgId: string, contentId: string, brandId: string, mo
 
 /** Создаёт материал по пересказу и ставит его в очередь публикации в каналы потока. Сбой — статус «failed» с причиной. */
 export async function publishFlowItem(orgId: string, flowItemId: string, textOverride?: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const r = await one<{ id: string; status: string; text: string; flow_id: string; feed_item_id: string; brand_id: string; channel_ids: string[]; settings: unknown; url: string; media: { type: string; url?: string }[]; own_image: string | null }>(
-    `select fi.id,fi.status,fi.text,fi.flow_id,fi.feed_item_id,f.brand_id,f.channel_ids,f.settings,k.url,k.media,fi.classification->>'imageId' own_image
+  const r = await one<{ id: string; status: string; text: string; flow_id: string; feed_item_id: string; brand_id: string; channel_ids: string[]; settings: unknown; url: string; source_title:string;source_body:string;media: { type: string; url?: string }[]; own_image: string | null }>(
+    `select fi.id,fi.status,fi.text,fi.flow_id,fi.feed_item_id,f.brand_id,f.channel_ids,f.settings,k.url,k.title source_title,coalesce(k.full_text,k.body) source_body,k.media,fi.classification->>'imageId' own_image
        from kz_flow_items fi join kz_flows f on f.id=fi.flow_id join kz_feed_items k on k.id=fi.feed_item_id where fi.id=$1 and fi.org_id=$2`, [flowItemId, orgId]);
   if (!r) return { ok: false, error: "Запись не найдена" };
   if (!["pending", "ready", "failed"].includes(r.status)) return { ok: false, error: "Эта запись уже обработана" };
@@ -140,7 +140,7 @@ export async function publishFlowItem(orgId: string, flowItemId: string, textOve
   if (!taken.length) return { ok: false, error: "Запись уже публикуется" };
   const c = (await one<{ id: string }>(
     `insert into kz_content_items(org_id,brand_id,kind,topic,hook,body,planned_for,status,meta) values($1,$2,'post',$3,'',$4,current_date,'ready',$5) returning id`,
-    [orgId, r.brand_id, text.split(/[.!?\n]/)[0].slice(0, 200) || "Новость", text, JSON.stringify({ flow: r.flow_id, flowItem: r.id, channelIds: r.channel_ids })]))!;
+    [orgId, r.brand_id, text.split(/[.!?\n]/)[0].slice(0, 200) || "Новость", text, JSON.stringify({ source:{title:r.source_title,url:r.url,body:r.source_body,media:r.media},flow: r.flow_id, flowItem: r.id, channelIds: r.channel_ids })]))!;
   // своё изображение, прикреплённое к записи, важнее картинки из источника и генерации
   let imgNote: string | null = null;
   if (r.own_image && await copyAssetToItem(orgId, r.own_image, c.id)) {
@@ -192,7 +192,7 @@ export async function runFlows(budgetMs = 90_000): Promise<{ processed: number; 
 /** Новый пересказ той же новости (кнопка «Переписать ещё раз»): с пожеланием редактора. Платно, при сбое возврат. */
 export async function rewriteFlowItem(orgId: string, flowItemId: string, note = ""): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const r = await one<{ status: string; flow_id: string; brand_id: string; settings: unknown; title: string; body: string }>(
-    `select fi.status,fi.flow_id,f.brand_id,f.settings,k.title,k.body from kz_flow_items fi join kz_flows f on f.id=fi.flow_id join kz_feed_items k on k.id=fi.feed_item_id where fi.id=$1 and fi.org_id=$2`, [flowItemId, orgId]);
+    `select fi.status,fi.flow_id,f.brand_id,f.settings,k.title,coalesce(k.full_text,k.body) body from kz_flow_items fi join kz_flows f on f.id=fi.flow_id join kz_feed_items k on k.id=fi.feed_item_id where fi.id=$1 and fi.org_id=$2`, [flowItemId, orgId]);
   if (!r) return { ok: false, error: "Запись не найдена" };
   if (!["pending", "ready", "failed", "rejected"].includes(r.status)) return { ok: false, error: "Эта запись уже опубликована" };
   if (!aiReady()) return { ok: false, error: "AI Gateway не настроен (SELFHOSTED_LLM_URL)" };

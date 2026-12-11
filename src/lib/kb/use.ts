@@ -32,6 +32,9 @@ export function kbBlock(profile: Profile, style: StyleGuide, topic = ""): string
   }
   if (!styleIsEmpty(style)) {
     out.push("СТИЛЬ ПИСЬМА БРЕНДА (пиши так, как пишет этот бренд):");
+    if(style.author)out.push(`От чьего лица пишем: ${style.author}`);
+    if(style.purpose)out.push(`Редакционная задача бренда по умолчанию: ${style.purpose}. Конкретная задача материала может уточнять её`);
+    if(style.badSamples?.length)out.push(`АНТИПРИМЕРЫ (не повторяй формулировки; учитывай объяснение ошибки): ${style.badSamples.join(' | ')}`);
     if (style.voice) out.push(`Голос: ${style.voice}`);
     if (style.person) out.push(`Обращение: ${style.person}`);
     if (style.sentence) out.push(`Фразы и абзацы: ${style.sentence}`);
@@ -44,12 +47,12 @@ export function kbBlock(profile: Profile, style: StyleGuide, topic = ""): string
     if (style.rules.length) out.push(`Правила: ${style.rules.join("; ")}`);
     if (style.samples.length) out.push(`Образцы манеры (перенимай интонацию, содержание не копируй): ${style.samples.slice(0, 2).map((x) => `«${x}»`).join(" ")}`);
   }
-  return out.join("\n").slice(0, 4200);
+  return out.join("\n");
 }
 
 export interface Kb { profile: Profile; style: StyleGuide; analyzed_at: string | null; docs_count: number; style_hash: string | null }
 export async function loadKb(orgId: string, brandId: string): Promise<Kb | null> {
-  const r = await one<{ profile: unknown; style: unknown; analyzed_at: string | null; docs_count: number; style_hash: string | null }>("select profile,style,analyzed_at,docs_count,style_hash from kz_brand_kb where brand_id=$1 and org_id=$2", [brandId, orgId]).catch(() => null);
+  const r = await one<{ profile: unknown; style: unknown; analyzed_at: string | null; docs_count: number; style_hash: string | null }>("select profile,(style||style_manual) style,analyzed_at,docs_count,style_hash from kz_brand_kb where brand_id=$1 and org_id=$2", [brandId, orgId]).catch(() => null);
   return r ? { profile: cleanProfile(r.profile), style: cleanStyle(r.style), analyzed_at: r.analyzed_at, docs_count: r.docs_count, style_hash: r.style_hash } : null;
 }
 /** Готовый текст базы знаний бренда для темы; пустая строка, если базы нет. Сбой чтения не должен ломать генерацию. */

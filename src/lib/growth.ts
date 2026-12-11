@@ -1,3 +1,7 @@
+import {withCreatorTextModel} from "./ai";
+import {newEditorialScope,withEditorial,editorialScope} from "./editorial/runtime";
+import {combinedReport,recordEditorial} from "./editorial/store";
+import {materialEditorial} from "./editorial/context";
 import { one, q, tx } from "./db";
 import { aiReady, brandBlock, chat, extractArray, extractObject } from "./ai";
 import { allocateDates } from "./plan";
@@ -65,8 +69,11 @@ const AB_KINDS = ["post", "story", "contest"];
  * сравнение просмотров показывается, когда оба прожили не меньше суток. Платим как за пост.
  */
 export async function createVariant(orgId: string, itemId: string, date?: string): Promise<Result> {
+ try{const editorial=await materialEditorial(orgId,itemId),scope=newEditorialScope(editorial.context,'edit',{orgId,itemId});scope.parts=[editorial.context];if(editorial.item.meta.editorialPending)return{ok:false,error:'Материал ещё создаётся или проверяется'};return await withEditorial(scope,()=>typeof editorial.item.meta.textModel==='string'?withCreatorTextModel(editorial.item.meta.textModel,()=>createVariantInternal(orgId,itemId,date)):createVariantInternal(orgId,itemId,date));}catch(e){return{ok:false,error:(e as Error).message};}
+}
+async function createVariantInternal(orgId:string,itemId:string,date?:string):Promise<Result>{
   if (!aiReady()) return { ok: false, error: "AI Gateway не настроен (SELFHOSTED_LLM_URL)" };
-  const it = await one<{ factory_id: string; brand_id: string; kind: string; topic: string; hook: string; body: string; planned_for: string | null; meta: { ab?: { group: string; variant: string } } }>(
+  const it = await one<{ factory_id: string; brand_id: string; kind: string; topic: string; hook: string; body: string; planned_for: string | null; meta: Record<string,unknown>&{ ab?: { group: string; variant: string } } }>(
     "select factory_id,brand_id,kind,topic,hook,body,to_char(planned_for,'YYYY-MM-DD') planned_for,meta from kz_content_items where id=$1 and org_id=$2 and factory_id is not null and status in ('ready','scheduled','published')", [itemId, orgId]);
   if (!it) return { ok: false, error: "Вариант можно сделать у готового или опубликованного материала" };
   if (!AB_KINDS.includes(it.kind)) return { ok: false, error: "A/B-тест доступен для постов, сторис и конкурсов" };
@@ -76,12 +83,13 @@ export async function createVariant(orgId: string, itemId: string, date?: string
   if (!it.body.trim()) return { ok: false, error: "У материала нет текста" };
   const fac = await loadFactory(orgId, it.factory_id);
   if (!fac) return { ok: false, error: "Завод не найден" };
-  try { await charge(orgId, PRICES.post, `A/B-вариант: ${it.topic.slice(0, 50)}`, itemId); }
+  try {const debit=await charge(orgId, PRICES.post, `A/B-вариант: ${it.topic.slice(0, 50)}`, itemId);if(editorialScope())editorialScope()!.units=debit.free?0:PRICES.post;}
   catch (e) { if (e instanceof InsufficientFunds) return { ok: false, error: "Недостаточно токенов" }; throw e; }
   try {
     const body = (await chat("post",
       "Ты редактор бренда. Перепиши пост так, чтобы получился вариант Б для A/B-теста: те же факты, смысл и призыв, но другой заход (иной первый абзац, другая интонация подачи) и другая структура. Не копируй формулировки варианта А. Не выдумывай новых фактов. Верни только текст поста.",
-      `${brandBlock(brandOf(fac, it.topic), fac.product, fac.niche)}\nВариант А:\n${it.body.slice(0, 3500)}\n\nНапиши вариант Б.`, { maxTokens: 1500, temperature: 0.85, timeoutMs: 45_000 })).trim();
+      `${(await materialEditorial(orgId,itemId)).context}\nВариант А:\n${it.body}\n\nНапиши вариант Б.`, { maxTokens: 1500, temperature: 0.85, timeoutMs: 45_000 })).trim();
+    if(editorialScope()&&['needs_review','unavailable'].includes(combinedReport(editorialScope()!).status))throw Error('Редакторская проверка варианта не пройдена');
     if (body.length < 30) throw new Error("пустой ответ модели");
     // дата выхода варианта Б: выбранная пользователем или на день позже варианта А
     const base = it.planned_for ? new Date(it.planned_for + "T12:00:00") : new Date();
@@ -90,12 +98,12 @@ export async function createVariant(orgId: string, itemId: string, date?: string
     const bId = await tx(async (run) => {
       const [b] = await run<{ id: string }>(
         "insert into kz_content_items(org_id,factory_id,brand_id,kind,topic,hook,body,planned_for,status,meta,cost_kop) values($1,$2,$3,$4,$5,$6,$7,$8,'ready',$9,$10) returning id",
-        [orgId, it.factory_id, it.brand_id, it.kind, `${it.topic} (вариант Б)`.slice(0, 300), it.hook, body, when, JSON.stringify({ ab: { group: itemId, variant: "B" } }), PRICES.post]);
+        [orgId, it.factory_id, it.brand_id, it.kind, `${it.topic} (вариант Б)`.slice(0, 300), it.hook, body, when, JSON.stringify({editorialPending:true,source:it.meta.source,requirements:it.meta.requirements,voice:it.meta.voice,audience:it.meta.audience, ab: { group: itemId, variant: "B" } }), PRICES.post]);
       await run("update kz_content_items set meta = meta || jsonb_build_object('ab', jsonb_build_object('group',$2::text,'variant','A','pair',$3::text)) where id=$1", [itemId, itemId, b.id]);
       await run("update kz_content_items set meta = jsonb_set(meta,'{ab,pair}', to_jsonb($2::text)) where id=$1", [b.id, itemId]);
       return b.id;
     });
-    void bId;
+    if(editorialScope()){const scope=editorialScope()!;scope.itemId=bId;scope.operation='create';await recordEditorial(scope,it.brand_id,it.body,body,scope.units??PRICES.post);}
     return { ok: true };
   } catch (e) {
     await refund(orgId, PRICES.post, "ошибка A/B-варианта", itemId);
@@ -164,9 +172,12 @@ function parseVariants(text: string): Record<string, string> {
  * only — пересоздать одну площадку (дешевле).
  */
 export async function genVariants(orgId: string, itemId: string, only?: string): Promise<Result> {
+ try{const editorial=await materialEditorial(orgId,itemId),scope=newEditorialScope(editorial.context,'edit',{orgId,itemId});scope.parts=[editorial.context];if(editorial.item.meta.editorialPending)return{ok:false,error:'Материал ещё создаётся или проверяется'};return await withEditorial(scope,()=>typeof editorial.item.meta.textModel==='string'?withCreatorTextModel(editorial.item.meta.textModel,()=>genVariantsInternal(orgId,itemId,only)):genVariantsInternal(orgId,itemId,only));}catch(e){return{ok:false,error:(e as Error).message};}
+}
+async function genVariantsInternal(orgId:string,itemId:string,only?:string):Promise<Result>{
   if (!aiReady()) return { ok: false, error: "AI Gateway не настроен (SELFHOSTED_LLM_URL)" };
-  const it = await one<{ factory_id: string; kind: string; topic: string; body: string; status: string; meta: { variants?: Record<string, string> } }>(
-    "select factory_id,kind,topic,body,status,meta from kz_content_items where id=$1 and org_id=$2 and factory_id is not null", [itemId, orgId]);
+  const it = await one<{ factory_id: string; brand_id:string; kind: string; topic: string; body: string; status: string; meta: { variants?: Record<string, string> } }>(
+    "select factory_id,brand_id,kind,topic,body,status,meta from kz_content_items where id=$1 and org_id=$2 and factory_id is not null", [itemId, orgId]);
   if (!it || !it.body.trim()) return { ok: false, error: "Сначала создайте текст материала" };
   if (!["post", "story", "contest"].includes(it.kind)) return { ok: false, error: "Версии доступны для постов, сторис и конкурсов" };
   if (["generating", "published"].includes(it.status)) return { ok: false, error: "Материал уже публикуется или опубликован" };
@@ -174,12 +185,13 @@ export async function genVariants(orgId: string, itemId: string, only?: string):
   const fac = await loadFactory(orgId, it.factory_id);
   if (!fac) return { ok: false, error: "Завод не найден" };
   const cost = only ? Math.round(PRICES.variants / 3) : PRICES.variants;
-  try { await charge(orgId, cost, `Версии под площадки: ${it.topic.slice(0, 50)}`, itemId); }
+  try {const debit=await charge(orgId, cost, `Версии под площадки: ${it.topic.slice(0, 50)}`, itemId);if(editorialScope())editorialScope()!.units=debit.free?0:cost;}
   catch (e) { if (e instanceof InsufficientFunds) return { ok: false, error: "Недостаточно токенов" }; throw e; }
   try {
     const want = only ? [only] : Object.keys(VARIANT_SPEC);
     const sys = "Ты редактор бренда. Пиши по-русски. Факты, ссылки и призыв из исходного поста сохраняй, ничего не выдумывай. Отвечай только версиями в заданном формате, без пояснений.";
-    const ask = (keys: string[], retry = false) => `${brandBlock(brandOf(fac, it.topic), fac.product, fac.niche)}\nИсходный пост:\n${it.body.slice(0, 3500)}\n\n` +
+    const editorial=await materialEditorial(orgId,itemId);
+    const ask = (keys: string[], retry = false) => `${editorial.context}\nИсходный пост:\n${it.body}\n\n` +
       `Сделай версии этого поста:\n${keys.map((k) => `- ${k}: ${VARIANT_SPEC[k]}`).join("\n")}\n\n` +
       `Формат ответа строго такой: перед каждой версией отдельная строка ### имя (${keys.join(", ")}), ниже текст версии.${retry ? "\n\nПРЕДЫДУЩИЙ ОТВЕТ НЕ УДАЛОСЬ РАЗОБРАТЬ, СЛЕДУЙ ФОРМАТУ." : ""}`;
     let v: Record<string, string> = {};
@@ -193,8 +205,10 @@ export async function genVariants(orgId: string, itemId: string, only?: string):
       if (got[k]) v[k] = got[k];
     }
     if (!Object.keys(v).length) throw new Error("модель не вернула версии");
-    const merged = { ...(it.meta?.variants ?? {}), ...v };
+    if(editorialScope()&&['needs_review','unavailable'].includes(combinedReport(editorialScope()!).status))throw Error('Редакторская проверка версий не пройдена');
+    const merged = { ...(it.meta?.variants ?? {}), ...v };if(editorialScope())editorialScope()!.outputMeta={...editorial.item.meta,variants:merged};
     await q("update kz_content_items set meta = meta || jsonb_build_object('variants',$3::jsonb), updated_at=now() where id=$1 and org_id=$2", [itemId, orgId, JSON.stringify(merged)]);
+    if(editorialScope())await recordEditorial(editorialScope()!,it.brand_id,it.body,it.body,editorialScope()!.units??cost);
     return { ok: true };
   } catch (e) {
     await refund(orgId, cost, "ошибка версий под площадки", itemId);

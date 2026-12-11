@@ -9,7 +9,7 @@ const OPS: [string, string][] = [["shorten", "Сократить"], ["expand", "
  * Панель ИИ-правки текста: быстрые команды и своя инструкция. Работает с любым полем через getText/setText.
  * Результат сразу попадает в поле, предыдущий вариант хранится: кнопка «Вернуть» возвращает его.
  */
-export function AiTextTools({ getText, setText, price, itemId }: { getText: () => string; setText: (t: string) => void; price: string; itemId?:string }) {
+export function AiTextTools({ getText, setText, price, itemId, factoryId }: { getText: () => string; setText: (t: string) => void; price: string; itemId?:string;factoryId?:string }) {
   const [busy, setBusy] = useState("");
   const [custom, setCustom] = useState("");
   const [prev, setPrev] = useState<string | null>(null);
@@ -18,7 +18,7 @@ export function AiTextTools({ getText, setText, price, itemId }: { getText: () =
   const run = async (op: string, instruction?: string) => {
     const before = getText();
     setBusy(op); setMsg(null);
-    const r = await aiEditTextAction(before, op, instruction,itemId).catch(() => null);
+    const r = await aiEditTextAction(before, op, instruction,itemId,factoryId).catch(() => null);
     setBusy("");
     if (r?.ok && r.text.trim()===before.trim()) { setMsg({ok:true,text:"Правка не потребовалась: текст уже соответствует команде."}); }
     else if (r?.ok) { setPrev(before); setText(r.text); if (op === "custom") setCustom(""); setMsg({ ok: true, text: "Текст изменён. Сохраните материал, чтобы сохранить результат." }); }
@@ -39,6 +39,7 @@ export function AiTextTools({ getText, setText, price, itemId }: { getText: () =
         <button type="button" disabled={!!busy || custom.trim().length < 3} onClick={() => run("custom", custom)} className="btn btn-ghost !py-1.5 text-xs">{busy === "custom" && <Loader2 size={13} className="animate-spin" />}Выполнить</button>
       </div>
       {prev!==null&&<details className="rounded-xl bg-surface p-3 text-xs"><summary className="cursor-pointer font-medium">Сравнить текст до и после правки</summary><div className="mt-3 grid gap-3 sm:grid-cols-2"><div><b>Было</b><pre className="mt-2 whitespace-pre-wrap font-sans leading-relaxed">{prev}</pre></div><div><b>Стало</b><pre className="mt-2 whitespace-pre-wrap font-sans leading-relaxed">{getText()}</pre></div></div></details>}
+      <p className="text-[11px] text-ink3">{itemId||factoryId?"Учитываются стиль бренда, настройки завода и сохранённые источники. Проверка и до одного автоисправления включены в цену.":"Без привязки к материалу применяется только ваша команда; источники бренда не выбраны."}</p>
       {msg && <p className={`text-xs ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
     </div>
   );

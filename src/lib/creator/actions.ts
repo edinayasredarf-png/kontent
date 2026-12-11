@@ -1,4 +1,9 @@
 "use server";
+import {factoryEditorial,materialEditorial} from '../editorial/context';
+import {newEditorialScope,withEditorial} from '../editorial/runtime';
+import {recordEditorial} from '../editorial/store';
+import {reviewDraft} from '../editorial/review';
+import {chat} from '../ai';
 import {cleanMaterialSource,type MaterialSource} from "../source-context";
 import { revalidatePath } from "next/cache";
 import { requireWriter } from "../auth";
@@ -55,7 +60,8 @@ export async function planCarouselAction(factoryId: string, prompt: string, raw:
   const st = cleanStudio(raw, await imageModels());
   const o = cleanOpts(opts);
   applyCreateOverrides(fac, { audience: o.audience });
-  try { return { ok: true, plan: await withCreatorTextModel(await validateTextModel(o.textModel), () => planCarousel({ brand: brandOf(fac, p), product: fac.product, niche: fac.niche, prompt: p, n: st?.n ?? 5, style: st?.style, structure: [st?.structure, o.requirements].filter(Boolean).join("\n").slice(0, 1200), postType: o.postType, voice: o.voice })) }; }
+  const editorial=await factoryEditorial(c.org.id,factoryId),scope=newEditorialScope(editorial.context+'\nКонкретный формат: карусель.','create',{orgId:c.org.id});
+  try { return { ok: true, plan: await withEditorial(scope,async()=>withCreatorTextModel(await validateTextModel(o.textModel), () => planCarousel({ brand: brandOf(fac, p), product: fac.product, niche: fac.niche, prompt: p, n: st?.n ?? 5, style: st?.style, structure: [st?.structure, o.requirements].filter(Boolean).join("\n").slice(0, 1200), postType: o.postType, voice: o.voice }))) }; }
   catch (e) { return { ok: false, error: slideErr(e) }; }
 }
 
@@ -146,7 +152,7 @@ export async function saveWorkAction(w: WorkInput): Promise<{ ok: true; id: stri
   const slides = w.slides.slice(0, w.finalIds.length).map((s) => ({ title: String(s.title).slice(0, 90), body: String(s.body).slice(0, 320), visual: String(s.visual).slice(0, 600) }));
   const topic = String(w.topic || slides[0]?.title).replace(/\s+/g, " ").trim().slice(0, 140);
   const source=cleanMaterialSource(w.source);
-  const meta = { ...(source?{source}:{}), draft: true, carousel: { slides: slides.map(({ title, body }) => ({ title, body })), style: "photo", custom: [], design: {}, photo: { visuals: slides.map((s) => s.visual), style: String(w.style).slice(0, 600), settings: st } } };
+  const meta = { ...(source?{source}:{}), editorialPending:true, draft: true, carousel: { slides: slides.map(({ title, body }) => ({ title, body })), style: "photo", custom: [], design: {}, photo: { visuals: slides.map((s) => s.visual), style: String(w.style).slice(0, 600), settings: st } } };
   const it = await one<{ id: string }>(
     `insert into kz_content_items(org_id,factory_id,brand_id,kind,topic,hook,body,meta,status,cost_kop) values($1,$2,$3,'carousel',$4,$5,$6,$7::jsonb,'ready',0) returning id`,
     [c.org.id, fac.id, fac.brand_id, topic, slides[0]?.body ?? "", String(w.caption ?? "").slice(0, 4000), JSON.stringify(meta)]);
@@ -157,6 +163,11 @@ export async function saveWorkAction(w: WorkInput): Promise<{ ok: true; id: stri
     await q("update kz_assets set item_id=$2, position=$3, kind='generated' where id=$1 and org_id=$4", [w.finalIds[i], id, i, c.org.id]);
     await q("update kz_assets set item_id=$2, position=$3, kind='generated' where id=$1 and org_id=$4", [w.bgIds[i], id, -(10 + i), c.org.id]);
   }
+  const editorial=await materialEditorial(c.org.id,id),scope=newEditorialScope(editorial.context,'create',{orgId:c.org.id,itemId:id});
+  scope.outputMeta=editorial.item.meta;
+  const draft=JSON.stringify({caption:String(w.caption??'').slice(0,4000),slides});
+  const checked=await reviewDraft((s,u,o)=>chat('carousel',s,u,o),draft,'Проверяй готовую карусель, изображения уже отрисованы.','Проверить факты, стиль и последовательность всех слайдов, не менять готовые изображения.',editorial.context,false);
+  scope.reports.push(checked.report);await recordEditorial(scope,fac.brand_id,'',String(w.caption??'').slice(0,4000),0);
   revalidatePath("/app", "layout");
   return { ok: true, id, factoryId: fac.id };
 }

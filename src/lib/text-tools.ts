@@ -1,4 +1,10 @@
-import { effectiveModel } from "./ai";
+import {reviewDraft} from "./editorial/review";
+import {chatRaw} from "./ai";
+import {newEditorialScope,withEditorial} from "./editorial/runtime";
+import {recordEditorial,combinedReport} from "./editorial/store";
+import {materialEditorial} from "./editorial/context";
+import {q} from "./db";
+import { withCreatorTextModel, effectiveModel } from "./ai";
 import { chat, aiReady } from "./ai";
 import { charge, refund, InsufficientFunds, PRICES } from "./wallet";
 
@@ -8,9 +14,9 @@ export const EDIT_OPS = {
   fix: "Исправь орфографию, пунктуацию, опечатки и грамматику. Смысл, стиль и структуру не меняй.",
   polish: "Улучши текст: сделай его живее, понятнее и ровнее по стилю. Смысл и факты сохрани.",
   simple: "Перепиши проще: короткие предложения, понятные слова, без канцелярита и штампов.",
-  hook: "Перепиши первую строку так, чтобы она цепляла внимание (вопрос, неожиданный факт или обещание пользы), остальное оставь по смыслу.",
+  hook: "Перепиши первую строку так, чтобы она привлекала внимание конкретным вопросом или ситуацией читателя, без выдуманных фактов и обещаний, остальное оставь по смыслу.",
   formal: "Перепиши в деловом, сдержанном тоне.",
-  friendly: "Перепиши в дружелюбном, разговорном тоне, обращайся на «вы».",
+  friendly: "Перепиши в дружелюбном, разговорном тоне. Сохрани принятое у бренда обращение к читателю.",
 } as const;
 export type EditOp = keyof typeof EDIT_OPS | "custom";
 export const isEditOp = (v: string): v is EditOp => v === "custom" || v in EDIT_OPS;
@@ -83,6 +89,8 @@ async function editChunk(chat: ChatFn, t: string, op: EditOp, cmd: string, html:
     if (html) {
       const x = tagCounts(t), y = tagCounts(out);
       if (x.img !== y.img || x.a !== y.a) return "потеряны ссылки или картинки";
+      const targets=(s:string)=>[...s.matchAll(/<(img|a)\b[^>]*>/gi)].map(m=>({tag:m[1].toLowerCase(),target:m[0].match(/(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)?.slice(1).find(Boolean)||''}));
+      if(JSON.stringify(targets(t))!==JSON.stringify(targets(out)))return "изменены адреса или порядок ссылок и изображений";
       if (op !== "shorten" && op !== "expand" && op !== "custom" && x.h2 !== y.h2) return "изменились заголовки";
     }
     if (op === "fix" && keptRatio(t, out) < 0.7) return "текст переписан слишком сильно";
@@ -128,14 +136,34 @@ export async function runEdit(chat: ChatFn, text: string, op: EditOp, instructio
 }
 
 /** ИИ-правка текста (сократить, расширить, исправить ошибки…). Деньги списываются заранее и возвращаются при любом сбое. */
-export async function aiEditText(orgId: string, text: string, op: EditOp, instruction = "", context = ""): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  const t = text.trim();
-  if (t.length < 3) return { ok: false, error: "Сначала напишите или вставьте текст" };
-  if (op === "custom" && instruction.trim().length < 3) return { ok: false, error: "Напишите, что поправить" };
-  if (!aiReady()) return { ok: false, error: "AI Gateway не настроен" };
-  try { await charge(orgId, PRICES.edit, "Правка текста ИИ", undefined, await effectiveModel("post")); }
-  catch (e) { if (e instanceof InsufficientFunds) return { ok: false, error: "Недостаточно токенов" }; throw e; }
-  const r = await runEdit((system, user, o) => chat("post", system, context?`${context}\nТекущая правка должна сохранить связь с исходником.\n${user}`:user, o), t, op, instruction).catch((e: Error) => ({ ok: false as const, error: e.message.slice(0, 220) }));
-  if (!r.ok) { await refund(orgId, PRICES.edit, "ошибка правки текста"); return { ok: false, error: `${r.error.replace(/[.\s]+$/, "")}. Деньги возвращены` }; }
+export async function aiEditText(orgId: string, text: string, op: EditOp, instruction = "", context = "", itemId?:string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+ const t=text.trim();
+ if(t.length<3)return{ok:false,error:'Сначала напишите или вставьте текст'};
+ if(op==='custom'&&instruction.trim().length<3)return{ok:false,error:'Напишите, что поправить'};
+ if(!aiReady())return{ok:false,error:'AI Gateway не настроен'};
+ const editorial=itemId?await materialEditorial(orgId,itemId):null;
+ if(editorial?.item.meta.editorialPending)return{ok:false,error:'Материал ещё создаётся или проверяется. Дождитесь завершения'};
+ const scope=newEditorialScope(editorial?.context||context||`Текущий документ целиком для связности правки:\n${t}`,'edit',{orgId,itemId});
+ scope.parts=editorial?.parts;scope.outputMeta=editorial?.item.meta;scope.deferReview=true;
+ const chosen=typeof editorial?.item.meta.textModel==='string'?editorial.item.meta.textModel:'';
+ const withModel=<T>(work:()=>Promise<T>)=>chosen?withCreatorTextModel(chosen,work):work();
+ let receipt:Awaited<ReturnType<typeof charge>>;
+ try{receipt=await charge(orgId,PRICES.edit,'Правка текста ИИ',itemId,chosen||await effectiveModel('post'));}
+ catch(e){return{ok:false,error:e instanceof InsufficientFunds?'Недостаточно токенов':(e as Error).message};}
+ let loggedId:string|undefined;
+ try{
+  const r=await withModel(()=>withEditorial(scope,()=>runEdit((system,user,o)=>chat('post',system,user,o),t,op,instruction)));
+  if(!r.ok)throw Error(r.error);
+  const checked=await reviewDraft((s,u,o)=>withModel(()=>chatRaw('post',s,u,o)),r.text,op==='fix'?PROOF_SYSTEM:SYSTEM,`Команда: ${op==='custom'?instruction:EDIT_OPS[op]}\nИсходный текст:\n${t}`,scope.context,r.text.length<=6000&&t.length<=6000);
+  scope.reports.push(checked.report);
+  if(checked.text!==r.text){const validated=await runEdit(async()=>checked.text,t,op,instruction);if(!validated.ok)throw Error(validated.error);r.text=validated.text;}
+  const report=combinedReport(scope);
+  if(editorial)loggedId=(await recordEditorial(scope,editorial.item.brand_id,t,r.text,receipt.free?0:PRICES.edit)).runId;
+  if(['needs_review','unavailable'].includes(report.status))throw Error('Правка не прошла редакторскую проверку: '+report.issues.map(i=>i.message).join('; '));
   return r;
+ }catch(e){
+  await refund(orgId,PRICES.edit,'ошибка правки текста',itemId,receipt.id);
+  if(loggedId)await q('update kz_editorial_runs set units=0 where id=$1 and org_id=$2',[loggedId,orgId]);
+  return{ok:false,error:(e as Error).message.replace(/[.\s]+$/,'')+'. Исходный текст сохранён, токены возвращены'};
+ }
 }

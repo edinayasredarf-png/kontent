@@ -1016,5 +1016,23 @@ create index if not exists publication_unresolved on kz_publications(org_id,upda
 update kz_content_items i set meta=i.meta||jsonb_build_object('generationChargeId',w.id::text,'generationUnits',w.nominal_units::text)
 from kz_wallet_tx w where i.status='generating' and not(i.meta?'generationChargeId') and w.id=(select w2.id from kz_wallet_tx w2 where w2.org_id=i.org_id and w2.ref=i.id and w2.nominal_units>w2.refunded_units and w2.created_at>=i.updated_at-interval '1 minute' and w2.reason like '%Генерация:%' order by w2.created_at desc limit 1);
 
+-- 044_editorial.sql
+alter table kz_brand_kb add column if not exists style_manual jsonb not null default '{}'::jsonb;
+create table if not exists kz_editorial_runs(
+ id uuid primary key default gen_random_uuid(),org_id uuid not null references kz_orgs(id) on delete cascade,
+ brand_id uuid not null references kz_brands(id) on delete cascade,item_id uuid references kz_content_items(id) on delete set null,
+ operation text not null check(operation in ('create','edit')),status text not null,
+ input_hash text not null,output_hash text not null,context_hash text not null,
+ checks int not null default 0,repairs int not null default 0,units int not null default 0,
+ feedback text check(feedback in ('accepted','edited','rejected')),report jsonb not null default '{}',
+ created_at timestamptz not null default now(),decided_at timestamptz);
+create index if not exists editorial_runs_org on kz_editorial_runs(org_id,created_at desc);
+create table if not exists kz_editorial_examples(
+ id uuid primary key default gen_random_uuid(),org_id uuid not null references kz_orgs(id) on delete cascade,
+ brand_id uuid not null references kz_brands(id) on delete cascade,item_id uuid references kz_content_items(id) on delete set null,
+ body text not null,body_hash text not null,created_at timestamptz not null default now(),
+ unique(org_id,brand_id,body_hash));
+create index if not exists editorial_runs_item on kz_editorial_runs(org_id,item_id,output_hash,created_at desc);
+
 create table if not exists kz_migrations(name text primary key, at timestamptz default now());
-insert into kz_migrations(name) values ('001_init.sql'),('002_pipeline.sql'),('003_unlimited.sql'),('004_oauth.sql'),('005_monitoring.sql'),('006_brandkit_images.sql'),('007_team_stats.sql'),('008_seo.sql'),('009_studio_max_security.sql'),('010_admin_reset_legal.sql'),('011_theme.sql'),('012_carousel_assets.sql'),('013_share_learning.sql'),('014_signature_api.sql'),('015_formats_comments_links_competitors.sql'),('016_whitelabel_email_guide.sql'),('017_max_source.sql'),('018_flows.sql'),('019_feed_fulltext_fit.sql'),('020_brand_kb.sql'),('021_chat.sql'),('022_max_bot.sql'),('023_user_avatars.sql'),('024_competitor_sites.sql'),('025_competitor_groups.sql'),('026_external_posts.sql'),('027_ai_billing.sql'),('028_expenses_losses.sql'),('029_bonus_funds.sql'),('030_guest_links.sql'),('031_platform_settings.sql'),('032_chat_threads_versions.sql'),('033_support_notifications.sql'),('034_perf_indexes.sql'),('035_creator_presets.sql'),('036_payments_tokens.sql'),('037_competitor_media.sql'),('038_channel_connections.sql'),('039_external_post_images.sql'),('040_trends.sql'),('041_publishing_platforms.sql'),('042_social_oauth.sql'),('043_delivery_safety.sql') on conflict do nothing;
+insert into kz_migrations(name) values ('001_init.sql'),('002_pipeline.sql'),('003_unlimited.sql'),('004_oauth.sql'),('005_monitoring.sql'),('006_brandkit_images.sql'),('007_team_stats.sql'),('008_seo.sql'),('009_studio_max_security.sql'),('010_admin_reset_legal.sql'),('011_theme.sql'),('012_carousel_assets.sql'),('013_share_learning.sql'),('014_signature_api.sql'),('015_formats_comments_links_competitors.sql'),('016_whitelabel_email_guide.sql'),('017_max_source.sql'),('018_flows.sql'),('019_feed_fulltext_fit.sql'),('020_brand_kb.sql'),('021_chat.sql'),('022_max_bot.sql'),('023_user_avatars.sql'),('024_competitor_sites.sql'),('025_competitor_groups.sql'),('026_external_posts.sql'),('027_ai_billing.sql'),('028_expenses_losses.sql'),('029_bonus_funds.sql'),('030_guest_links.sql'),('031_platform_settings.sql'),('032_chat_threads_versions.sql'),('033_support_notifications.sql'),('034_perf_indexes.sql'),('035_creator_presets.sql'),('036_payments_tokens.sql'),('037_competitor_media.sql'),('038_channel_connections.sql'),('039_external_post_images.sql'),('040_trends.sql'),('041_publishing_platforms.sql'),('042_social_oauth.sql'),('043_delivery_safety.sql'),('044_editorial.sql') on conflict do nothing;

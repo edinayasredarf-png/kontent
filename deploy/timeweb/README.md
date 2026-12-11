@@ -23,7 +23,7 @@ it generates billable content and can publish posts.
 
 ## Release schema and maintenance
 
-The candidate runs only migration 043 transactionally before starting the HTTP server.
+The candidate runs migrations 043 and 044 transactionally before starting the HTTP server.
 An advisory lock prevents parallel application; lock/statement timeouts fail the candidate,
 leaving the old release active. The migration is additive and compatible with rollback.
 Other migrations remain explicit. Regression tests run before Docker builds in Actions.

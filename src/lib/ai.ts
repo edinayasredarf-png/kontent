@@ -1,3 +1,5 @@
+import {editorialScope,EDITORIAL_RULES} from "./editorial/runtime";
+import {reviewDraft} from "./editorial/review";
 import { sourcePrompt, type MaterialSource } from "./source-context";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { fixLayout, type SlideLayout } from "./carousel/layouts";
@@ -63,7 +65,7 @@ export async function effectiveModel(task: AiTask): Promise<string> {
   return (task !== "vision" && task !== "image" && task !== "video" && task !== "tts" ? creatorTextModel.getStore() : "") || await modelFor(task);
 }
 
-export async function chat(task: AiTask, system: string, user: string, opts: { maxTokens: number; temperature: number; timeoutMs?: number }): Promise<string> {
+export async function chatRaw(task: AiTask, system: string, user: string, opts: { maxTokens: number; temperature: number; timeoutMs?: number }): Promise<string> {
   const base = baseUrl();
   if (!base) throw new Error("AI Gateway не настроен: задайте SELFHOSTED_LLM_URL");
   const model = await effectiveModel(task);
@@ -90,6 +92,21 @@ export async function chat(task: AiTask, system: string, user: string, opts: { m
   const out = (j.choices?.[0]?.message?.content ?? "").replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "").trim();
   if (!out) throw new Error(`Модель ${model} вернула пустой ответ`);
   return out;
+}
+
+export async function chat(task:AiTask,system:string,user:string,opts:{maxTokens:number;temperature:number;timeoutMs?:number}):Promise<string>{
+ const scope=editorialScope();
+ const content=["post","article","carousel","reels","idea","plan"].includes(task);
+ const context=scope&&content?scope.context:"";
+ const sys=content?system+"\n"+EDITORIAL_RULES:system;
+ let cleanUser=user;for(const part of scope?.parts||[])if(part.length>100)cleanUser=cleanUser.replaceAll(part,"[Используй одноимённый блок редакционного контекста выше]");
+ const request=context?context+"\nТЕКУЩЕЕ ЗАДАНИЕ:\n"+cleanUser:user;
+ const draft=await chatRaw(task,sys,request,opts);
+ if(!scope||scope.deferReview||!["post","article","carousel","reels"].includes(task))return draft;
+ if(scope.calls>=scope.maxReviews){scope.reports.push({status:'unavailable',checks:0,repairs:0,issues:[{category:'task',severity:'warning',message:'Достигнут лимит автоматических проверок. Проверьте материал вручную'}]});return draft;}
+ scope.calls++;
+ const result=await reviewDraft((s,u,o)=>chatRaw(task,s,u,o),draft,sys,cleanUser,context,!scope.reports.some(r=>r.repairs>0));
+ scope.reports.push(result.report);return result.text;
 }
 
 export interface BrandCtx { name: string; description: string; audience: string; tone: string; forbidden: string[]; notes?: string[]; kb?: string }
@@ -229,7 +246,7 @@ export function extractObject(text: string): Record<string, unknown> | null {
 /** Идея материала из чужого поста: свой угол для бренда, а не пересказ. */
 export async function genIdea(b: BrandCtx, product: string, niche: string, kinds: string[], src: SourceNote): Promise<PlanIdea> {
   const system = "Ты контент-стратег. Отвечай ТОЛЬКО валидным JSON-объектом, без пояснений и markdown.";
-  const user = `${brandBlock(b, product, niche)}\nФорматы: ${kinds.join(", ")}\n\nПост-источник (${src.url}):\n«${src.title}»\n${src.body.slice(0, 2500)}\n\n` +
+  const user = `${brandBlock(b, product, niche)}\nФорматы: ${kinds.join(", ")}\n\nПост-источник (${src.url}):\n«${src.title}»\n${sourcePrompt(src,48000,src.title)}\n\n` +
     `Предложи идею собственного материала бренда на основе этой темы: новый угол, польза для аудитории бренда, связь с продуктом. Не пересказывай источник.\n` +
     `Формат: {"topic":"тема материала","hook":"первая строка, цепляющая внимание","kind":"${kinds[0]}"}`;
   let o: Record<string, unknown> | null = null;

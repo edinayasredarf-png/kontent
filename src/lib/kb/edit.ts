@@ -25,11 +25,12 @@ export function profileFromForm(g: (k: string) => string): Profile {
   });
 }
 export function styleToForm(s: StyleGuide) {
-  return { voice: s.voice, person: s.person, sentence: s.sentence, formatting: s.formatting, structure: toLines(s.structure), openings: toLines(s.openings), closings: toLines(s.closings), like: s.like.join(", "), dislike: s.dislike.join(", "), rules: toLines(s.rules), samples: s.samples.join("\n\n") };
+  return { author:s.author||"",purpose:s.purpose||"",badSamples:toLines(s.badSamples||[]), voice: s.voice, person: s.person, sentence: s.sentence, formatting: s.formatting, structure: toLines(s.structure), openings: toLines(s.openings), closings: toLines(s.closings), like: s.like.join(", "), dislike: s.dislike.join(", "), rules: toLines(s.rules), samples: s.samples.join("\n\n") };
 }
 export function styleFromForm(g: (k: string) => string): StyleGuide {
   const csv = (k: string) => g(k).split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   return cleanStyle({
+    author:g("author"),purpose:g("purpose"),badSamples:lines(g("badSamples")),
     voice: g("voice"), person: g("person"), sentence: g("sentence"), formatting: g("formatting"), structure: lines(g("structure")), openings: lines(g("openings")), closings: lines(g("closings")),
     like: csv("like"), dislike: csv("dislike"), rules: lines(g("rules")), samples: g("samples").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean),
   });

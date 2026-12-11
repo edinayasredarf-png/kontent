@@ -1,3 +1,6 @@
+import {sourcePrompt} from "../source-context";
+import {newEditorialScope,withEditorial} from "../editorial/runtime";
+import {combinedReport} from "../editorial/store";
 import { brandBlock, chat, extractObject, type BrandCtx } from "../ai";
 import { TOPICS, type FlowSettings } from "./settings";
 import { copyRatio, scrub } from "./text";
@@ -9,7 +12,7 @@ const num = (v: unknown, lo: number, hi: number, def: number) => { const n = Num
 /** Разбор новости: тип, тема, масштаб, «нашесть» для аудитории канала, регион, признак рекламы. Одна недорогая модель. */
 export async function classify(b: BrandCtx, s: FlowSettings, text: string): Promise<Classification> {
   const system = "Ты редактор новостного канала. Отвечай ТОЛЬКО валидным JSON-объектом без пояснений и markdown.";
-  const user = `${brandBlock(b, "", "")}\n${s.geo ? `Регион канала: ${s.geo}\n` : ""}\nНовость:\n«${text.slice(0, 2500)}»\n\n` +
+  const user = `${brandBlock(b, "", "")}\n${s.geo ? `Регион канала: ${s.geo}\n` : ""}\nНовость:\n«${sourcePrompt({title:"Новость",url:"",body:text})}»\n\n` +
     `Определи: "type" — news (новость), announcement (объявление или анонс события), joke (юмор), ad (реклама товара, услуги, канала, любая платная или продающая публикация), junk (мусор, спам, бессмыслица);\n"topic" — одна из: ${TOPICS.join(", ")};\n"scope" — local, regional, federal или world;\n"fit" — от 0 до 10, насколько новость интересна аудитории этого канала;\n"region" — регион или город из текста, если есть, иначе пустая строка;\n"ad" — true, если это реклама (даже скрытая: продающий тон, призыв купить, контакты продавца);\n"urgency" — от 0 до 10;\n"reason" — одна короткая фраза.\n` +
     `Формат: {"type":"news","topic":"общество","scope":"local","fit":7,"region":"","ad":false,"urgency":3,"reason":"..."}`;
   let o: Record<string, unknown> | null = null;
@@ -36,11 +39,12 @@ export async function sameEvent(a: string, b: string): Promise<boolean> {
  */
 export async function rewrite(b: BrandCtx, s: FlowSettings, original: string, extra = ""): Promise<string | null> {
   const system = "Ты редактор канала. Пиши по-русски. Не придумывай фактов, цифр, имён и цитат, которых нет в исходной новости. Не копируй формулировки исходника: пересказывай своими словами и своей структурой.";
-  const base = `${brandBlock(b, "", "")}\n${s.tone ? `Голос канала: ${s.tone}\n` : ""}${s.examples ? `Примеры постов канала (перенимай манеру: длину фраз, интонацию, начало и конец; факты из них не берём):\n---\n${s.examples.slice(0, 2000)}\n---\n` : ""}${extra ? `Пожелание редактора: ${extra}\n` : ""}\nИсходная новость:\n«${original.slice(0, 3500)}»\n\n` +
+  const base = `${brandBlock(b, "", "")}\n${s.tone ? `Голос канала: ${s.tone}\n` : ""}${s.examples ? `Примеры постов канала (перенимай манеру: длину фраз, интонацию, начало и конец; факты из них не берём):\n---\n${s.examples.slice(0, 2000)}\n---\n` : ""}${extra ? `Пожелание редактора: ${extra}\n` : ""}\nИсходная новость:\n«${sourcePrompt({title:"Новость",url:"",body:original})}»\n\n` +
     `Напиши готовый пост для канала: 300–800 знаков, цепляющее начало, короткие абзацы. Убери из текста рекламные хвосты, ссылки, @упоминания, подписи вроде «подписывайтесь» и пометки источника. Верни только текст поста.`;
+  const scope=newEditorialScope(base,'create');scope.parts=[base];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const out = scrub((await chat("post", system, attempt ? base + "\n\nПРЕДЫДУЩИЙ ВАРИАНТ БЫЛ СЛИШКОМ ПОХОЖ НА ОРИГИНАЛ. Перестрой текст полностью: другое начало, другой порядок, свои слова." : base, { maxTokens: 900, temperature: attempt ? 0.9 : 0.7, timeoutMs: 40_000 })).trim());
-    if (out.length >= 80 && copyRatio(original, out) < 0.4) return out;
+    const out = scrub((await withEditorial(scope,()=>chat("post", system, attempt ? base + "\n\nПРЕДЫДУЩИЙ ВАРИАНТ БЫЛ СЛИШКОМ ПОХОЖ НА ОРИГИНАЛ. Перестрой текст полностью: другое начало, другой порядок, свои слова." : base, { maxTokens: 900, temperature: attempt ? 0.9 : 0.7, timeoutMs: 40_000 }))).trim());
+    if (out.length >= 80 && copyRatio(original, out) < 0.4&&!['needs_review','unavailable'].includes(combinedReport(scope).status)) return out;
   }
   return null;
 }

@@ -6,9 +6,10 @@ export async function migrateRelease(c,read=fs.readFile){
  try{
   await c.query("set local lock_timeout='10s'");await c.query("set local statement_timeout='60s'");
   await c.query('select pg_advisory_xact_lock(727004)');
-  const name='043_delivery_safety.sql';
+  for(const name of ['043_delivery_safety.sql','044_editorial.sql']){
   const exists=await c.query('select 1 from kz_migrations where name=$1',[name]);
   if(!exists.rowCount){await c.query(await read(new URL('../db/'+name,import.meta.url),'utf8'));await c.query('insert into kz_migrations(name) values($1)',[name]);}
+  }
   await c.query('commit');
  }catch(e){await c.query('rollback');throw e;}
 }

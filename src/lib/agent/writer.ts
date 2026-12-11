@@ -1,3 +1,4 @@
+import {materialEditorial} from "../editorial/context";
 import { one, q } from "../db";
 import { aiEditText, isEditOp, type EditOp } from "../text-tools";
 import { cleanHtml } from "../seo";
@@ -79,11 +80,11 @@ export async function writeMaterial(orgId: string, a: Args): Promise<ActResult> 
   if (fileId) {
     const f = await loadAsset(orgId, fileId);
     if (!f || !f.mime.startsWith("text/")) return { ok: false, text: "Не нашёл прикреплённый документ" };
-    const text = f.data.toString("utf8").slice(0, 12_000);
+    const text = f.data.toString("utf8");
     src = { title: topic || f.name.replace(/\.[a-z0-9]+$/i, ""), url: "", name: f.name, body: text };
     from = "по прикреплённому документу";
   } else if (original) {
-    src = original.meta?.source ? { ...original.meta.source, name: original.meta.source.name ?? "" } : { title: original.topic, url: "", name: "", body: original.body.slice(0, 8000) };
+    src = original.meta?.source ? { ...original.meta.source, name: original.meta.source.name ?? "" } : { title: original.topic, url: "", name: "", body: original.body };
     from = "из предыдущего материала";
   } else if (/^https?:\/\//i.test(url)) {
     const r = await articleFromUrl(url);
@@ -93,7 +94,7 @@ export async function writeMaterial(orgId: string, a: Args): Promise<ActResult> 
   }
   if (!src && !topic) return { ok: false, text: "Не указан источник: новость, ссылка, тема или предыдущий материал" };
 
-  const source = src ? { ...src, body: `${note ? `ЗАДАНИЕ ПО ПОДАЧЕ: ${note}\n\n` : ""}${src.body}`.slice(0, 9000) } : { title: topic, url: "", name: "", body: note ? `ЗАДАНИЕ ПО ПОДАЧЕ: ${note}` : "" };
+  const source = src ? { ...src, instructions:[(src as {instructions?:string}).instructions,note].filter(Boolean).join('\n'),body:src.body } : { title: topic, url: "", name: "", body: "",instructions:note };
   const [row] = await q<{ id: string }>(
     "insert into kz_content_items(org_id,factory_id,brand_id,kind,topic,hook,status,meta) values($1,$2,$3,$4,$5,'','approved',$6) returning id",
     [orgId, fac.id, fac.brand_id, kind, (src?.title || topic).slice(0, 300), JSON.stringify({ source, draft: true, ...(src ? { fromNews: true } : {}) })]);
@@ -112,7 +113,7 @@ export async function rewriteMaterial(orgId: string, a: Args): Promise<ActResult
   const opRaw = String(a.op ?? "custom"), ins = clip(a.instruction, 400), frag = clip(a.fragment, 3000);
   if (frag) return rewriteFragment(orgId, id, frag, ins || "Улучши этот фрагмент");
   const op: EditOp = isEditOp(opRaw) ? opRaw : "custom";
-  const r = await aiEditText(orgId, it.body, op, op === "custom" ? ins : "");
+  const r = await aiEditText(orgId, it.body, op, op === "custom" ? ins : "",(await materialEditorial(orgId,id)).context,id);
   if (!r.ok) return { ok: false, text: r.error };
   const body = ["seo", "email", "guide"].includes(it.kind) ? cleanHtml(r.text) : r.text.trim().slice(0, 20000);
   await snapshot(orgId, id, "до правки текста");
@@ -201,7 +202,7 @@ export async function rewriteFragment(orgId: string, itemId: string, fragment: s
   if (!it) return { ok: false, text: "Материал не найден" };
   if (it.status === "published") return { ok: false, text: "Материал уже опубликован: его нельзя изменить" };
   if (!it.body.includes(fragment)) return { ok: false, text: "Не нашёл этот фрагмент в тексте: он мог измениться. Выделите его заново" };
-  const r = await aiEditText(orgId, fragment, "custom", instruction);
+  const r = await aiEditText(orgId, fragment, "custom", instruction,(await materialEditorial(orgId,itemId)).context,itemId);
   if (!r.ok) return { ok: false, text: r.error };
   const html = ["seo", "email", "guide"].includes(it.kind);
   const next = it.body.replace(fragment, () => (html ? r.text.trim() : r.text.trim()));
