@@ -20,7 +20,7 @@ export async function saveEmailMetaAction(f: FormData) {
   if (url && !safeUrl) return back(fid, id, { err: "Ссылка кнопки должна начинаться с http:// или https://" });
   const meta = { subject: s(f, "subject").slice(0, 80), preheader: s(f, "preheader").slice(0, 120), headline: s(f, "headline").slice(0, 90), cta: s(f, "cta").slice(0, 40), ctaUrl: safeUrl };
   if (meta.subject.length < 3 || !meta.headline) return back(fid, id, { err: "Нужны тема письма и заголовок" });
-  const r = await q("update kz_content_items set meta = meta || jsonb_build_object('email',$3::jsonb), updated_at=now() where id=$1 and org_id=$2 and kind='email' returning id", [id, c.org.id, JSON.stringify(meta)]);
+  const r = await q("update kz_content_items set meta = meta || jsonb_build_object('email',coalesce(meta->'email','{}'::jsonb) || $3::jsonb), updated_at=now() where id=$1 and org_id=$2 and kind='email' returning id", [id, c.org.id, JSON.stringify(meta)]);
   back(fid, id, r.length ? undefined : { err: "Письмо не найдено" });
 }
 

@@ -87,7 +87,7 @@ test('actual generation and AI edits carry brand/source context, record checks a
   const generated=await withUsage({orgId:org.id},()=>buildItem(org.id,item.id));assert.equal(generated.ok,true);
   const [saved]=await sql<{body:string;meta:{editorial:{status:string}}}>('select body,meta from kz_content_items where id=$1',[item.id]);assert.equal(saved.meta.editorial.status,'passed');assert.ok(models.every(m=>m==='chosen-editor'));assert.ok(calls.some(c=>c.user.includes('ПОЛНЫЙ_ИСТОЧНИК')&&c.user.includes('СПОКОЙНЫЙ_ГОЛОС')));
   const balance=Number((await sql<{balance_kop:string}>('select balance_kop from kz_orgs where id=$1',[org.id]))[0].balance_kop);
-  const changed=await withUsage({orgId:org.id},()=>aiEditText(org.id,saved.body,'shorten','',undefined,item.id));assert.equal(changed.ok,true,JSON.stringify(changed));assert.ok(models.every(m=>m==='chosen-editor'));
+  const changed=await withUsage({orgId:org.id},()=>aiEditText(org.id,saved.body,'shorten','',undefined,item.id,'НЕСОХРАНЁННОЕ_ПИСЬМО: соседний блок'));assert.equal(changed.ok,true,JSON.stringify(changed));assert.ok(models.every(m=>m==='chosen-editor'));assert.ok(calls.some(c=>c.user.includes('НЕСОХРАНЁННОЕ_ПИСЬМО')&&c.user.includes('ПОЛНЫЙ_ИСТОЧНИК')&&c.user.includes('СПОКОЙНЫЙ_ГОЛОС')));
   const afterPaid=Number((await sql<{balance_kop:string}>('select balance_kop from kz_orgs where id=$1',[org.id]))[0].balance_kop);assert.equal(balance-afterPaid,50);
   reject=true;const failed=await withUsage({orgId:org.id},()=>aiEditText(org.id,saved.body,'shorten','',undefined,item.id));assert.equal(failed.ok,false);
   assert.equal(Number((await sql<{balance_kop:string}>('select balance_kop from kz_orgs where id=$1',[org.id]))[0].balance_kop),afterPaid);

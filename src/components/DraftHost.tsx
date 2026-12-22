@@ -85,7 +85,7 @@ export async function DraftHost({ orgId, ids, returnTo, err, note, free, embedde
                 {hid(it.id)}
                 {it.kind === "poll"
                   ? <PollEditor itemId={it.id} lead={it.body} poll={it.poll} kinds={it.channels.filter((c) => c.on).map((c) => c.kind)} name={brands.find((b) => b.id === it.factory_id)?.name ?? "Ваш канал"} price={free ? "" : rub(PRICES.edit)} />
-                  : ["seo", "email", "guide"].includes(it.kind)
+                  : it.kind === "email" ? <><a className="btn btn-primary" href={`/app/email/${it.id}`}>Открыть конструктор письма</a><input type="hidden" name="body" value={it.body}/><a className="btn btn-ghost" href={`/api/export/${it.id}/doc?as=file`}>Скачать HTML</a></> : ["seo", "guide"].includes(it.kind)
                   ? <ArticleEditor itemId={it.id} kind={it.kind} initial={it.body} seo={it.seo} title={it.topic} imagePrice={rub(PRICES.image)} imagePriceKop={PRICES.image} free={free} lead={it.lead} brandName={brands.find((b) => b.id === it.factory_id)?.name ?? ""} editPrice={free ? "" : rub(PRICES.edit)} imgOpts={it.imgOpts} />
                   : <DraftBodyEditor itemId={it.id} storeKey={it.id} initial={it.body} images={it.slides.length ? it.slides.map((sid) => `/api/assets/${sid}`) : it.image_id ? [`/api/assets/${it.image_id}`] : []}
                       kinds={it.channels.filter((c) => c.on).map((c) => c.kind)} oneMessageTg={!!process.env.APP_URL?.trim()} name={brands.find((b) => b.id === it.factory_id)?.name ?? "Ваш канал"} price={free ? "" : rub(PRICES.edit)} kind={it.kind} />}

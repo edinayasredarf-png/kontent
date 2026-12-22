@@ -10,6 +10,7 @@ export interface NavItem {
 /** Главное меню. Подпапка только у «Заводов» (список заводов клиента); бренды, база знаний и команда — вкладки рядом с заводами, остальное лежит в «Настройках». */
 export const NAV: NavItem[] = [
   { href: "/app", label: "Чат", icon: Sparkles, exact: true },
+  { href: "/app/crossposting", label: "Кросспостинг", icon: Rss },
   { href: "/app/create", label: "Создать контент", icon: Wand2 },
   { href: "/app/factories", label: "Заводы", icon: Factory, pro: true, factories: true },
   { href: "/app/calendar", label: "Контент план", icon: CalendarDays },

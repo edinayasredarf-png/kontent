@@ -50,7 +50,7 @@ export async function itemEditAction(f: FormData) {
   if (!it || !CALENDAR_EDITABLE.includes(it.status)) back(f, { ok: false, error: "Материал уже опубликован, в очереди или создаётся. Его нельзя изменить." });
   const body = ["seo", "email", "guide"].includes(it!.kind) ? cleanHtml(raw) : raw.trim();
   await snapshot(c.org.id, id, "До правки в календаре");
-  const rows = await q(`update kz_content_items set topic=$3,hook=$4,body=$5,
+  const rows = await q(`update kz_content_items set topic=$3,hook=$4,body=case when kind='email' then body else $5 end,
     meta=case when $6::text='' then meta-'calendarColor' else meta || jsonb_build_object('calendarColor',$6::text) end,
     updated_at=now() where id=$1 and org_id=$2 and status=any($8::text[]) and updated_at=$7::timestamptz returning id`,
     [id, c.org.id, topic, hook, body, color, s(f, "version"), CALENDAR_EDITABLE]);

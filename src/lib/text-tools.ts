@@ -136,14 +136,14 @@ export async function runEdit(chat: ChatFn, text: string, op: EditOp, instructio
 }
 
 /** ИИ-правка текста (сократить, расширить, исправить ошибки…). Деньги списываются заранее и возвращаются при любом сбое. */
-export async function aiEditText(orgId: string, text: string, op: EditOp, instruction = "", context = "", itemId?:string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function aiEditText(orgId: string, text: string, op: EditOp, instruction = "", context = "", itemId?:string, additionalContext = ""): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
  const t=text.trim();
  if(t.length<3)return{ok:false,error:'Сначала напишите или вставьте текст'};
  if(op==='custom'&&instruction.trim().length<3)return{ok:false,error:'Напишите, что поправить'};
  if(!aiReady())return{ok:false,error:'AI Gateway не настроен'};
  const editorial=itemId?await materialEditorial(orgId,itemId):null;
  if(editorial?.item.meta.editorialPending)return{ok:false,error:'Материал ещё создаётся или проверяется. Дождитесь завершения'};
- const scope=newEditorialScope(editorial?.context||context||`Текущий документ целиком для связности правки:\n${t}`,'edit',{orgId,itemId});
+ const scope=newEditorialScope((editorial?.context||context||`Текущий документ целиком для связности правки:\n${t}`)+(additionalContext ? `\n${additionalContext.slice(0,40000)}` : ""),'edit',{orgId,itemId});
  scope.parts=editorial?.parts;scope.outputMeta=editorial?.item.meta;scope.deferReview=true;
  const chosen=typeof editorial?.item.meta.textModel==='string'?editorial.item.meta.textModel:'';
  const withModel=<T>(work:()=>Promise<T>)=>chosen?withCreatorTextModel(chosen,work):work();

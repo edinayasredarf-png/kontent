@@ -1,3 +1,5 @@
+import {renderDesign, type EmailDesign} from "./email/design";
+import {publicizeImages} from "./pub-image";
 import {sourcePrompt} from "./source-context";
 import { chat, brandBlock, type BrandCtx } from "./ai";
 import { cleanHtml } from "./seo";
@@ -10,7 +12,7 @@ const words = (html: string) => textOf(html).split(/\s+/).filter(Boolean).length
 const field = (raw: string, name: string) => raw.match(new RegExp(`^\\s*${name}\\s*:\\s*(.+)$`, "im"))?.[1]?.trim() ?? "";
 const body = (raw: string) => cleanHtml((raw.match(/---\s*BODY\s*---\s*([\s\S]*)$/i)?.[1] ?? "").replace(/^```(?:html)?\s*|```\s*$/g, "").trim());
 
-export interface EmailMeta { subject: string; preheader: string; headline: string; cta: string; ctaUrl: string }
+export interface EmailMeta { subject: string; preheader: string; headline: string; cta: string; ctaUrl: string; design?: EmailDesign }
 export interface SourceLike { title: string; body: string; url: string }
 
 /** Рассылка: тема, прехедер, заголовок, текст и кнопка. Один запрос; текст короткий (250–400 слов), поэтому цельный ответ надёжен. */
@@ -29,6 +31,7 @@ export async function genEmail(b: BrandCtx, product: string, niche: string, topi
 
 /** Готовое письмо для почтовых сервисов: таблица 600 px, стили строкой (почтовые клиенты не читают внешние). Ссылка отписки — подстановка для вашего сервиса рассылок. */
 export function emailHtml(m: EmailMeta, bodyHtml: string, brand: { name: string; color: string }): string {
+  if(m.design && m.design.sourceBody === bodyHtml) return publicizeImages(renderDesign(m.design,m.subject,m.preheader,brand.name));
   const color = /^#[0-9a-f]{6}$/i.test(brand.color) ? brand.color : "#029cda";
   const btn = m.cta && m.ctaUrl ? `<p style="margin:28px 0 8px"><a href="${esc(m.ctaUrl)}" style="display:inline-block;background:${color};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 28px;border-radius:10px">${esc(m.cta)}</a></p>` : "";
   const inner = bodyHtml.replace(/<p>/g, '<p style="margin:0 0 16px">').replace(/<ul>/g, '<ul style="margin:0 0 16px;padding-left:22px">').replace(/<h3>/g, '<h3 style="margin:24px 0 8px;font-size:18px">');

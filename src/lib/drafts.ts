@@ -48,7 +48,8 @@ export async function listFactoryDrafts(orgId: string, factoryId: string, page: 
 export async function saveDraftBody(orgId: string, id: string, text: string): Promise<Result> {
   const it = await one<{ kind: string }>(`select kind from kz_content_items where id=$1 and org_id=$2 and ${DRAFT}`, [id, orgId]);
   if (!it) return { ok: false, error: "Черновик не найден" };
-  const body = ["seo", "email", "guide"].includes(it.kind) ? cleanHtml(text) : text.trim().slice(0, 20000);
+  if (it.kind === "email") return {ok:false,error:"Откройте конструктор письма для редактирования"};
+  const body = ["seo", "guide"].includes(it.kind) ? cleanHtml(text) : text.trim().slice(0, 20000);
   await q("update kz_content_items set body=$3, updated_at=now() where id=$1 and org_id=$2", [id, orgId, body]);
   return { ok: true };
 }

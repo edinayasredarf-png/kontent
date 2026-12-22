@@ -10,6 +10,7 @@ export function DocPanel({ itemId, factoryId, kind, email, guide, html, editable
   return (
     <div className="space-y-3 rounded-xl border border-line p-3">
       <div className="flex flex-wrap items-center gap-2">
+        {kind === "email" && editable && <a className="btn btn-primary" href={`/app/email/${itemId}`}>Открыть конструктор письма</a>}
         <b className="text-sm">{kind === "email" ? "Рассылка" : "Гайд"}</b>
         {kind === "email" && email && <span className="truncate text-xs text-ink2">Тема: {email.subject}</span>}
         {kind === "guide" && guide && <span className="truncate text-xs text-ink2">{guide.title}</span>}
@@ -23,7 +24,7 @@ export function DocPanel({ itemId, factoryId, kind, email, guide, html, editable
       {kind === "email" && (
         <iframe title="Просмотр письма" src={view} sandbox="" className="h-96 w-full rounded-lg border border-line bg-white" loading="lazy" />
       )}
-      {kind === "email" && email && editable && (
+      {kind === "email" && email && editable && !email.design && (
         <details className="rounded-xl bg-tile p-3">
           <summary className="cursor-pointer text-xs font-medium text-ink2">Изменить тему, заголовок и кнопку</summary>
           <form action={saveEmailMetaAction} className="mt-3 space-y-2">
