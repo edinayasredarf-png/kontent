@@ -11,6 +11,7 @@ import {
   ImagePlus,
   X,
   ArrowLeft,
+  Pencil,
 } from "lucide-react";
 import { CrosspostingConnect } from "./CrosspostingConnect";
 import { Canvas } from "./SlideEditor";
@@ -104,6 +105,7 @@ export function CrosspostingForm({
     [canvasTarget, setCanvasTarget] = useState(""),
     [past, setPast] = useState<CrossDraft[]>([]),
     [future, setFuture] = useState<CrossDraft[]>([]);
+  const savedFactory = useRef(initial?.factory || "");
   const lock = useRef(false),
     current = useRef(draft);
   current.current = draft;
@@ -202,12 +204,24 @@ export function CrosspostingForm({
     setDraft(d);
     const r = await saveCrossposting(d);
     if (!r.ok) throw Error(r.error);
-    const next = { ...d, version: r.version };
+    if (savedFactory.current && savedFactory.current !== d.factory) {
+      setPast([]);
+      setFuture([]);
+    }
+    savedFactory.current = d.factory;
+    const changed = current.current !== d;
+    const latest = current.current;
+    const next = {
+      ...latest,
+      version: r.version,
+      mediaIds: latest.mediaIds === d.mediaIds ? r.mediaIds : latest.mediaIds,
+      videoId: latest.videoId === d.videoId ? r.videoId : latest.videoId,
+    };
     current.current = next;
     setDraft(next);
-    setDirty(false);
+    setDirty(changed);
     setImage("");
-    localStorage.removeItem(storageKey);
+    if (!changed) localStorage.removeItem(storageKey);
     return next.id;
   }
   async function work(fn: () => Promise<void>) {
@@ -375,21 +389,27 @@ export function CrosspostingForm({
           </header>
           <div className="min-h-0 flex-1 overflow-auto lg:flex lg:overflow-hidden">
             <main className="min-w-0 flex-1 overflow-auto p-5 md:p-8">
-              <fieldset disabled={busy} className="mx-auto max-w-4xl space-y-6">
+              <fieldset
+                aria-busy={busy}
+                className="mx-auto max-w-4xl space-y-6"
+              >
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-2">
                     <span className="label">Завод / бренд</span>
                     <select
                       className="input"
                       value={draft.factory}
-                      disabled={!!draft.version}
                       onChange={(e) => {
                         change({
                           factory: e.target.value,
                           channels: [],
-                          variants: {},
+                          schedule: {},
                         });
                         setImage("");
+                        setVariant("all");
+                        void work(async () => {
+                          await save();
+                        });
                       }}
                     >
                       {factories.map((f) => (
@@ -590,38 +610,48 @@ export function CrosspostingForm({
                           alt={`Вложение ${i + 1}`}
                           className="h-28 w-28 rounded-xl object-cover"
                         />
-                        <div className="flex gap-2 text-xs">
-                          <button
-                            disabled={busy || i === 0}
-                            onClick={() => {
-                              const a = [...media];
-                              [a[i - 1], a[i]] = [a[i], a[i - 1]];
-                              change({ mediaIds: a });
-                            }}
-                          >
-                            ←
-                          </button>
-                          <button
-                            disabled={busy}
-                            onClick={() =>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Удалить изображение ${i + 1}`}
+                          title="Удалить изображение"
+                          className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                "Удалить изображение из публикации?",
+                              )
+                            ) {
                               change({
                                 mediaIds: media.filter((x) => x !== id),
-                              })
+                              });
+                              setImage("");
                             }
-                          >
-                            Удалить
-                          </button>
+                          }}
+                        >
+                          <X size={18} />
+                        </button>
+                        <span className="absolute bottom-9 left-1 rounded-full bg-white px-2 py-0.5 text-xs text-black">
+                          {i + 1}
+                        </span>
+                        <div className="mt-1 flex gap-2 text-xs">
                           <button
                             disabled={busy}
+                            title="Редактировать изображение"
+                            aria-label="Редактировать изображение"
+                            className="pill !p-2"
                             onClick={() => {
                               setCanvasTarget(id);
                               choosePanel("canvas");
                             }}
                           >
-                            Править
+                            <Pencil size={16} />
                           </button>
                           <button
                             disabled={busy}
+                            title="Доработать изображение с ИИ"
+                            aria-label="Доработать изображение с ИИ"
+                            className="pill !p-2"
                             onClick={() => {
                               const instruction = window.prompt(
                                 `Что изменить в изображении? Стоимость: ${imagePrice}`,
@@ -642,17 +672,7 @@ export function CrosspostingForm({
                                 });
                             }}
                           >
-                            ИИ
-                          </button>
-                          <button
-                            disabled={busy || i === media.length - 1}
-                            onClick={() => {
-                              const a = [...media];
-                              [a[i + 1], a[i]] = [a[i], a[i + 1]];
-                              change({ mediaIds: a });
-                            }}
-                          >
-                            →
+                            <Sparkles size={16} />
                           </button>
                         </div>
                       </div>

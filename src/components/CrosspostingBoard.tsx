@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Star,
@@ -17,6 +17,7 @@ import {
   crosspostingDuplicate,
   crosspostingFavorite,
   crosspostingRetry,
+  crosspostingDelete,
 } from "@/lib/crossposting-actions";
 const labels: Record<string, string> = {
   draft: "Черновики",
@@ -85,6 +86,14 @@ export function CrosspostingBoard({
       (!to ||
         Date.parse(r.publish_at || r.created) < Date.parse(to) + 86400000),
   );
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(""), 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
+  useEffect(() => {
+    setPage((p) => Math.min(p, Math.max(1, Math.ceil(filtered.length / 20))));
+  }, [filtered.length]);
   async function act(fn: () => Promise<unknown>) {
     if (busy) return;
     setBusy(true);
@@ -96,6 +105,16 @@ export function CrosspostingBoard({
       setMessage((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+  async function copyText(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setMessage(label);
+    } catch {
+      setMessage(
+        "Не удалось скопировать. Проверьте разрешение браузера на буфер обмена.",
+      );
     }
   }
   function exportRows() {
@@ -174,7 +193,7 @@ export function CrosspostingBoard({
             </button>
             <button
               className="block p-2 text-sm"
-              onClick={() => navigator.clipboard.writeText(r.id)}
+              onClick={() => void copyText(r.id, "ID скопирован")}
             >
               Копировать ID
             </button>
@@ -182,14 +201,32 @@ export function CrosspostingBoard({
               <button
                 className="block p-2 text-sm"
                 onClick={() =>
-                  navigator.clipboard.writeText(
+                  void copyText(
                     r.publications.find((p) => p.url)!.url!,
+                    "Ссылка скопирована",
                   )
                 }
               >
                 Поделиться ссылкой
               </button>
             )}
+            <button
+              disabled={busy}
+              className="block p-2 text-sm text-bad"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Удалить публикацию из кросспостинга? Запланированные отправки будут отменены. Опубликованные посты в соцсетях останутся.",
+                  )
+                )
+                  void act(async () => {
+                    await crosspostingDelete(r.id);
+                    setMessage("Публикация удалена");
+                  });
+              }}
+            >
+              Удалить
+            </button>
             <a className="block p-2 text-sm" href="/app/analytics">
               Аналитика
             </a>
@@ -308,9 +345,15 @@ export function CrosspostingBoard({
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_280px]">
         <main className="min-w-0">
-          <p role="status" className="mb-3 text-sm text-bad">
-            {message}
-          </p>
+          {message && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed bottom-6 right-6 z-[90] max-w-sm rounded-2xl border border-line bg-surface px-5 py-4 text-sm text-ink shadow-xl"
+            >
+              {message}
+            </div>
+          )}
           {view === "week" ? (
             <>
               <div className="mb-4 flex flex-wrap gap-2">
@@ -389,25 +432,27 @@ export function CrosspostingBoard({
                   </p>
                 </div>
               )}
-              <div className="mt-4 flex items-center justify-between">
-                <button
-                  className="pill"
-                  disabled={page <= 1}
-                  onClick={() => setPage(page - 1)}
-                >
-                  Назад
-                </button>
-                <span className="text-xs text-ink2">
-                  {page} / {Math.max(1, Math.ceil(filtered.length / 20))}
-                </span>
-                <button
-                  className="pill"
-                  disabled={page * 20 >= filtered.length}
-                  onClick={() => setPage(page + 1)}
-                >
-                  Далее
-                </button>
-              </div>
+              {filtered.length > 20 && (
+                <div className="mt-4 flex items-center justify-between">
+                  <button
+                    className="pill"
+                    disabled={page <= 1}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    Назад
+                  </button>
+                  <span className="text-xs text-ink2">
+                    {page} / {Math.max(1, Math.ceil(filtered.length / 20))}
+                  </span>
+                  <button
+                    className="pill"
+                    disabled={page * 20 >= filtered.length}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Далее
+                  </button>
+                </div>
+              )}
             </>
           )}
         </main>

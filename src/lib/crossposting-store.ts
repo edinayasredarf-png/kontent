@@ -58,8 +58,7 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
         old.status !== "ready" ||
         !old.meta.crossposting ||
         !old.meta.draft ||
-        old.meta.editorialPending ||
-        old.brand_id !== factory.brand_id)
+        old.meta.editorialPending)
     )
       throw Error("Черновик изменился или недоступен. Обновите страницу");
     const variants = Object.fromEntries(
@@ -71,7 +70,36 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
         )
         .map(([k, v]) => [k, v.slice(0, 20000)]),
     );
-    const mediaIds = [...new Set(input.mediaIds || [])];
+    let mediaIds = [...new Set(input.mediaIds || [])];
+    let videoId = input.videoId || null;
+    if (old && old.brand_id !== factory.brand_id) {
+      const replacements = new Map<string, string>();
+      for (const id of new Set([...mediaIds, ...(videoId ? [videoId] : [])])) {
+        const [asset] = await run<{
+          id: string;
+          size: number;
+          brand_id: string;
+        }>(
+          "select id,size,brand_id from kz_assets where id::text=$1 and org_id=$2 and brand_id=any($3::uuid[])",
+          [id, org, [old.brand_id, factory.brand_id]],
+        );
+        if (!asset) throw Error("Вложения недоступны");
+        if (asset.brand_id === factory.brand_id) continue;
+        const [usage] = await run<{ size: string }>(
+          "select coalesce(sum(size),0)::text size from kz_assets where org_id=$1",
+          [org],
+        );
+        if (Number(usage.size) + asset.size > 150 * 1024 * 1024)
+          throw Error("Достигнут лимит хранилища (150 МБ)");
+        const [copy] = await run<{ id: string }>(
+          "insert into kz_assets(org_id,brand_id,kind,name,mime,width,height,size,data,note) select org_id,$3,'studio',name,mime,width,height,size,data,note from kz_assets where id::text=$1 and org_id=$2 returning id",
+          [id, org, factory.brand_id],
+        );
+        replacements.set(id, copy.id);
+      }
+      mediaIds = mediaIds.map((id) => replacements.get(id) || id);
+      if (videoId) videoId = replacements.get(videoId) || videoId;
+    }
     if (mediaIds.length > 10) throw Error("Максимум 10 изображений");
     if (mediaIds.length) {
       const assets = await run(
@@ -82,10 +110,10 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
         throw Error("Изображения должны принадлежать этому бренду");
     }
     const settings = cleanCrossSettings(input.settings);
-    if (input.videoId) {
+    if (videoId) {
       const a = await run(
         "select id from kz_assets where id::text=$1 and org_id=$2 and brand_id=$3 and mime in ('video/mp4','video/webm','image/gif')",
-        [input.videoId, org, factory.brand_id],
+        [videoId, org, factory.brand_id],
       );
       if (!a.length) throw Error("Видео недоступно");
     }
@@ -101,7 +129,7 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
     const meta = {
       ...(input.source ? { source: cleanMaterialSource(input.source) } : {}),
       crossSettings: settings,
-      crossVideo: input.videoId || null,
+      crossVideo: videoId,
       crossFavorite: !!input.favorite,
       crossSchedule: schedule,
       draft: true,
@@ -112,7 +140,7 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
     };
     const [saved] = old
       ? await run<{ version: string }>(
-          "update kz_content_items set body=$3,topic=$4,kind=$5,image_id=null,meta=meta||$6::jsonb,updated_at=now() where id=$1 and org_id=$2 returning updated_at::text version",
+          "update kz_content_items set body=$3,topic=$4,kind=$5,image_id=null,meta=meta||$6::jsonb,factory_id=$7,brand_id=$8,updated_at=now() where id=$1 and org_id=$2 returning updated_at::text version",
           [
             input.id,
             org,
@@ -120,6 +148,8 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
             input.body.split("\n")[0].slice(0, 200) || "Новый пост",
             input.kind,
             JSON.stringify(meta),
+            input.factory,
+            factory.brand_id,
           ],
         )
       : await run<{ version: string }>(

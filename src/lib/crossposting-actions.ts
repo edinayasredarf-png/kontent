@@ -8,9 +8,18 @@ export async function saveCrossposting(
   const c = await requireWriter();
   try {
     const { saveCrossDraft } = await import("./crossposting-store");
+    const version = await saveCrossDraft(c.org.id, input);
+    const saved = await one<{
+      meta: { crossMedia: string[]; crossVideo: string | null };
+    }>("select meta from kz_content_items where id::text=$1 and org_id=$2", [
+      input.id,
+      c.org.id,
+    ]);
     return {
       ok: true as const,
-      version: await saveCrossDraft(c.org.id, input),
+      version,
+      mediaIds: saved?.meta.crossMedia || [],
+      videoId: saved?.meta.crossVideo || null,
     };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
@@ -237,33 +246,17 @@ export async function crosspostingPreferences(value?: {
 }
 export async function crosspostingDuplicate(id: string) {
   const c = await requireWriter();
-  const it = await one<{
-    factory: string;
-    body: string;
-    kind: string;
-    meta: any;
-  }>(
-    "select factory_id::text factory,body,kind,meta from kz_content_items where id::text=$1 and org_id=$2 and meta->>'crossposting'='true'",
-    [id, c.org.id],
-  );
-  if (!it) throw Error("Материал недоступен");
-  const { saveCrossDraft } = await import("./crossposting-store");
-  const newid = crypto.randomUUID();
-  await saveCrossDraft(c.org.id, {
-    id: newid,
-    factory: it.factory,
-    body: it.body,
-    kind: it.kind,
-    version: "",
-    channels: it.meta.channelIds || [],
-    variants: it.meta.variants || {},
-    mediaIds: it.meta.crossMedia || [],
-    source: it.meta.source,
-    settings: it.meta.crossSettings,
-    videoId: it.meta.crossVideo,
-  });
-  return newid;
+  const { copyCrosspost } = await import("./crossposting/manage");
+  return copyCrosspost(c.org.id, id);
 }
+export async function crosspostingDelete(id: string) {
+  const c = await requireWriter();
+  const { deleteCrosspost } = await import("./crossposting/manage");
+  await deleteCrosspost(c.org.id, id);
+  const { revalidatePath } = await import("next/cache");
+  revalidatePath("/app/crossposting");
+}
+
 export async function crosspostingFavorite(id: string, value: boolean) {
   const c = await requireWriter();
   await q(
