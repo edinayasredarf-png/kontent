@@ -7,7 +7,7 @@ import {sourcePrompt,sourceMedia,type MaterialSource} from '../source-context';
 import {EDITORIAL_RULES} from './runtime';
 import {STYLES} from '../studio-catalog';
 export const bodyHash=(text:string)=>createHash('sha256').update(text).digest('hex');
-export const materialHash=(body:string,meta:Record<string,unknown>)=>bodyHash(JSON.stringify({body,carousel:meta.carousel,poll:meta.poll,email:meta.email,guide:meta.guide,seo:meta.seo,infographic:meta.infographic,variants:meta.variants,source:meta.source,requirements:meta.requirements,audience:meta.audience,voice:meta.voice}));
+export const materialHash=(body:string,meta:Record<string,unknown>)=>bodyHash(JSON.stringify({body,carousel:meta.carousel,poll:meta.poll,email:meta.email,guide:meta.guide,seo:meta.seo,infographic:meta.infographic,variants:meta.variants,...(meta.crossposting?{crossSettings:meta.crossSettings,crossMedia:meta.crossMedia,crossVideo:meta.crossVideo}:{}),source:meta.source,requirements:meta.requirements,audience:meta.audience,voice:meta.voice}));
 interface ContextRow{id:string;brand_id:string;kind:string;topic:string;hook:string;body:string;meta:Record<string,unknown>;name:string;description:string;audience:string;tone:string;rules:Record<string,unknown>;brief:unknown;product:string;niche:string;profile:unknown;style:unknown}
 async function compose(orgId:string,i:ContextRow,editing=false){
  const examples=await q<{body:string}>("select body from kz_editorial_examples where org_id=$1 and brand_id=$2 order by created_at desc limit 3",[orgId,i.brand_id]);

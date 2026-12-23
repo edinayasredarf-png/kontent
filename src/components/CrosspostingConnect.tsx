@@ -1,0 +1,109 @@
+"use client";
+import { useEffect, useState } from "react";
+import { ChannelConnectPanel } from "./ChannelConnectPanel";
+import { channelConnectionAvailability } from "@/lib/channel-connect-actions";
+import { SOCIAL_NAMES, type SocialProvider } from "@/lib/social-oauth-catalog";
+import { MaxBotPanel } from "./MaxBotPanel";
+export function CrosspostingConnect({
+  brandId,
+  factoryId,
+  onDone,
+  maxBot,
+  manage,
+}: {
+  brandId: string;
+  factoryId: string;
+  onDone: () => void;
+  manage: boolean;
+  maxBot?: { name: string; link: string };
+}) {
+  const [provider, setProvider] = useState<
+      SocialProvider | "vk" | "telegram" | "max" | ""
+    >(""),
+    [availability, setAvailability] = useState<Record<string, boolean>>({}),
+    [error, setError] = useState("");
+  useEffect(() => {
+    if (manage)
+      channelConnectionAvailability()
+        .then(setAvailability)
+        .catch(() => setError("Не удалось проверить настройки подключений"));
+  }, [manage]);
+  if (!manage)
+    return (
+      <p className="text-sm text-ink2">
+        Подключить новый канал может владелец или администратор. Уже
+        подключённые каналы доступны для выбора.
+      </p>
+    );
+  return (
+    <div className="space-y-4">
+      <h3 className="font-semibold">Подключить аккаунт / канал</h3>
+      <div className="grid gap-2">
+        {Object.entries({
+          vk: "ВКонтакте",
+          telegram: "Telegram",
+          max: "MAX",
+          ...SOCIAL_NAMES,
+        }).map(([key, label]) => (
+          <button
+            key={key}
+            className="btn btn-ghost justify-between"
+            onClick={() => setProvider(key as typeof provider)}
+          >
+            {label}
+            <span className="text-xs text-ink3">
+              {key === "max"
+                ? maxBot
+                  ? "Бот"
+                  : "Требует настройки"
+                : availability[key]
+                  ? "Подключить"
+                  : "Требует настройки приложения"}
+            </span>
+          </button>
+        ))}
+      </div>
+      {provider && provider !== "max" && (
+        <ChannelConnectPanel
+          key={`${provider}:${brandId}`}
+          stayInEditor
+          provider={provider}
+          brandId={brandId}
+          factoryId={factoryId}
+          configured={!!availability[provider]}
+          onDone={() => onDone()}
+        />
+      )}{" "}
+      {provider === "max" &&
+        (maxBot ? (
+          <form onSubmit={(e) => e.preventDefault()}>
+            <select
+              className="sr-only"
+              name="brand_id"
+              value={brandId}
+              onChange={() => {}}
+              aria-hidden
+            >
+              <option value={brandId}>{brandId}</option>
+            </select>
+            <MaxBotPanel
+              botLink={maxBot.link}
+              botName={maxBot.name}
+              factoryId={factoryId}
+            />
+          </form>
+        ) : (
+          <p className="text-sm text-ink2">
+            Общий бот MAX ещё не настроен. Подключение по токену доступно в
+            разделе каналов.
+          </p>
+        ))}
+      <a target="_blank" className="btn btn-ghost" href="/app/channels">
+        Все площадки и ручное подключение
+      </a>
+      <p role="status" className="text-xs text-bad">
+        {error}
+      </p>
+    </div>
+  );
+}

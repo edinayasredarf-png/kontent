@@ -19,7 +19,7 @@ export async function materialQuality(orgId:string,itemId:string){
  const context=JSON.stringify([source,item.brief,item.product,kb?.profile]);
  const unverified=qualitySignals(item.body,context),warnings:string[]=[];
  if(pending)warnings.push('Материал ещё создаётся или проходит итоговую редакторскую проверку');
- if(item.meta.editorialNeedsReview)warnings.push('Автоматическая проверка прервалась; подтвердите готовый материал вручную');
+ if(item.meta.editorialNeedsReview)warnings.push('Автоматическая проверка прервалась; рекомендации можно проверить перед отправкой');
  if(unverified.length)warnings.push(`Проверьте числовые утверждения, которых нет в исходных данных: ${unverified.join(', ')}`);
  const unread=sourceMedia(source as MaterialSource|undefined).filter(m=>m.type==='image'&&!(item.meta.sourceObservations as Record<string,string>|undefined)?.[m.url!]);
  if(unread.length)warnings.push(`Не прочитано изображений источника: ${unread.length}. Их содержание не считается подтверждёнными фактами`);

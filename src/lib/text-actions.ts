@@ -6,13 +6,13 @@ import { requireCtx, requireWriter } from "./auth";
 import { q } from "./db";
 import { aiEditText, isEditOp } from "./text-tools";
 
-export async function aiEditTextAction(text: string, op: string, instruction?: string, itemId?:string,factoryId?:string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function aiEditTextAction(text: string, op: string, instruction?: string, itemId?:string,factoryId?:string,additionalContext?:string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const c = await requireWriter();
   if (!isEditOp(String(op))) return { ok: false, error: "Неизвестная команда" };
   const item=itemId?await one<{topic:string;hook:string;meta:{source?:MaterialSource}}>("select topic,hook,meta from kz_content_items where id::text=$1 and org_id=$2",[String(itemId),c.org.id]):null;
   if(itemId&&!item)return {ok:false,error:"Материал не найден"};
   const context=item?(await materialEditorial(c.org.id,String(itemId))).context:factoryId?(await factoryEditorial(c.org.id,factoryId)).context:"";
-  return aiEditText(c.org.id, String(text ?? ""), op as never, String(instruction ?? ""),context,itemId);
+  return aiEditText(c.org.id, String(text ?? ""), op as never, String(instruction ?? ""),context,itemId,String(additionalContext||" ").slice(0,40000));
 }
 
 export interface NewsHit { id: string; title: string; body: string; source: string; at: string; url: string }

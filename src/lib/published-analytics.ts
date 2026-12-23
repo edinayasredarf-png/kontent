@@ -14,7 +14,7 @@ export async function publishedAnalytics(orgId: string, filter: { from?: string 
   if (filter.format) where+=` and i.kind=${add(filter.format)}`;
   return q<PublishedAnalyticsRow>(`select true publication,p.id,i.id item_id,i.kind material_kind,c.kind,coalesce(p.external_url,'') url,c.title author,i.body,p.published_at::text posted_at,p.created_at::text,p.error last_error,s.fetched_at::text last_fetched_at,i.brand_id,
     coalesce(s.views,0) views,coalesce(s.likes,0) likes,coalesce(s.comments,0) comments,coalesce(s.reposts,0) reposts,'{}'::jsonb extra,null::int d24,null::int first_views,
-    array(select a.id::text from kz_assets a where a.org_id=p.org_id and (case when i.kind in ('carousel','infographic') then a.item_id=i.id and a.position>=0 else a.id=i.image_id end) order by a.position limit 10) assets,
+    case when jsonb_array_length(coalesce(i.meta->'crossMedia','[]'))>0 then array(select x.id from jsonb_array_elements_text(i.meta->'crossMedia') with ordinality x(id,pos) join kz_assets a on a.id::text=x.id and a.org_id=p.org_id order by x.pos) else array(select a.id::text from kz_assets a where a.org_id=p.org_id and (case when i.kind in ('carousel','infographic') then a.item_id=i.id and a.position>=0 else a.id=i.image_id end) order by a.position limit 10) end assets,
     0 image_count,p.published_at::text media_checked_at
     from kz_publications p join kz_content_items i on i.id=p.item_id and i.org_id=p.org_id join kz_channels c on c.id=p.channel_id and c.org_id=p.org_id
     left join kz_post_stats s on s.publication_id=p.id

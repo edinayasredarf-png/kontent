@@ -6,7 +6,7 @@ import { Loader2, RefreshCw, ExternalLink, CheckCircle2 } from "lucide-react";
 import { startChannelConnection, pollChannelConnection, confirmChannelConnection } from "@/lib/channel-connect-actions";
 import type { ConnectionOption, ConnectionProvider } from "@/lib/channel-connections";
 
-export function ChannelConnectPanel({ provider, brandId, factoryId, initialId, onDone, configured = true }: { configured?: boolean; provider: ConnectionProvider; brandId?: string; factoryId?: string; initialId?: string; onDone?: (factoryId: string | null) => void }) {
+export function ChannelConnectPanel({ provider, brandId, factoryId, initialId, onDone, configured = true,stayInEditor=false }: { stayInEditor?:boolean;configured?: boolean; provider: ConnectionProvider; brandId?: string; factoryId?: string; initialId?: string; onDone?: (factoryId: string | null) => void }) {
   const label = isSocialProvider(provider) ? SOCIAL_NAMES[provider] : provider === "vk" ? "VK" : "Telegram";
   const router = useRouter(), inFlight = useRef(false);
   const [id, setId] = useState(initialId || ""), [url, setUrl] = useState("");
@@ -28,14 +28,14 @@ export function ChannelConnectPanel({ provider, brandId, factoryId, initialId, o
   async function start() {
     if (busy || !brandId) return;
     // Open from the click itself so the browser does not block the Telegram tab.
-    const tab = provider === "telegram" ? window.open("about:blank", "_blank") : null;
+    const tab = (provider === "telegram"||stayInEditor) ? window.open("about:blank", "_blank") : null;
     if (tab) tab.opener = null;
     setBusy(true); setError("");
     try {
       const r = await startChannelConnection(provider, brandId, factoryId);
       if (!r.ok) { tab?.close(); setError(r.error); return; }
       setId(r.id); setUrl(r.url); setStatus("pending");
-      if (provider !== "telegram") window.location.assign(r.url);
+      if (provider !== "telegram"&&!stayInEditor) window.location.assign(r.url);
       else if (tab) tab.location.href = r.url;
     } catch { tab?.close(); setError("Не удалось начать подключение. Попробуйте ещё раз."); }
     finally { setBusy(false); }

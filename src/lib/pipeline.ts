@@ -1,10 +1,10 @@
+import {crossText,type CrossSettingsType} from './crossposting/model';
 import {reviewDraft} from "./editorial/review";
 import {chatRaw} from "./ai";
 import {observeMaterialImages} from "./editorial/media";
 import {materialEditorial} from "./editorial/context";
 import {newEditorialScope,withEditorial,editorialScope} from "./editorial/runtime";
 import {recordEditorial} from "./editorial/store";
-import { materialQuality } from "./content-quality";
 import { reviewPublication } from "./publication-review";
 import { recoverGenerations } from "./generation-recovery";
 import { socialChannelCredentials } from "./social-channel-credentials";
@@ -435,8 +435,6 @@ export async function enqueue(orgId: string, itemId: string): Promise<Result> {
   if (!chans.length) return { ok: false, error: row.kind === "seo" ? "Для SEO-статей подключите канал WordPress или Webhook и выберите его в настройках публикации завода" : "У завода не выбраны каналы публикации. На странице завода в блоке «Публикация» нажмите на нужный канал (он сохраняется сразу). Для постов подходят Telegram, VK, MAX и Webhook" };
   const unknown = await one("select id from kz_publications where org_id=$1 and item_id=$2 and status='unknown'",[orgId,itemId]);
   if(unknown)return {ok:false,error:"Есть отправка без подтверждения. Проверьте канал и укажите результат в карточке материала."};
-  const quality=await materialQuality(orgId,itemId);
-  if(quality.requiresReview)return {ok:false,error:"Проверьте факты или повтор текста в карточке материала и подтвердите публикацию."};
   const checks = await reviewPublication(orgId,itemId);
   const issues = checks.filter(c=>chans.some(ch=>ch.id===c.id)).flatMap(c=>c.errors.map(e=>`${c.title}: ${e}`));
   if(issues.length)return {ok:false,error:issues.join(". ")};
@@ -479,7 +477,7 @@ async function* claimPublications(limit:number,onlyItem?:string) {
   for(let index=0;index<limit;index++) {
     const jobs = await q<{ id: string; org_id: string; item_id: string; channel_id: string; attempts: number }>(
     `update kz_publications set status='sending', attempts=attempts+1, updated_at=now()
-      where id in (select id from kz_publications where status='queued' and next_attempt_at <= now() and not exists (select 1 from kz_orgs so where so.id=kz_publications.org_id and so.suspended) ${onlyItem ? "and item_id=$2" : ""}
+      where id in (select id from kz_publications where status='queued' and next_attempt_at <= now() and not exists (select 1 from kz_content_items ci where ci.id=kz_publications.item_id and ci.meta->'crossSchedule'->>kz_publications.channel_id::text is not null and (ci.meta->'crossSchedule'->>kz_publications.channel_id::text)::timestamptz>now()) and not exists (select 1 from kz_orgs so where so.id=kz_publications.org_id and so.suspended) ${onlyItem ? "and item_id=$2" : ""}
                     order by next_attempt_at limit $1 for update skip locked)
       returning id,org_id,item_id,channel_id,attempts`, onlyItem ? [1, onlyItem] : [1]);
     if(!jobs.length)return;
@@ -497,24 +495,25 @@ export async function processQueue(limit = 10, onlyItem?: string): Promise<{ sen
     const heartbeat=setInterval(()=>{void q("update kz_publications set updated_at=now() where id=$1 and status='sending' and attempts=$2",[j.id,j.attempts]).catch(()=>{});},30000);
     try {
     const ch = await one<{ kind: string; credentials: unknown; signature: string }>("select kind,credentials,signature from kz_channels where status='active' and id=$1 and org_id=$2 and brand_id=(select brand_id from kz_content_items where id=$3 and org_id=$2)", [j.channel_id, j.org_id, j.item_id]);
-    const item = await one<{ topic: string; body: string; image_id: string | null; kind: string; meta: { seo?: { title: string; description: string; slug: string; keywords: string[] }; poll?: PollMeta; variants?: Record<string, string>;editorial?:unknown;editorialPending?:boolean;editorialRejectedHash?:string } }>("select topic,body,image_id,kind,meta from kz_content_items where id=$1", [j.item_id]);
+    const item = await one<{ topic: string; body: string; image_id: string | null; kind: string; meta: { seo?: { title: string; description: string; slug: string; keywords: string[] }; crossSettings?:CrossSettingsType;crossVideo?:string;poll?: PollMeta;crossMedia?:string[]; variants?: Record<string, string>;editorial?:unknown;editorialPending?:boolean;editorialRejectedHash?:string } }>("select topic,body,image_id,kind,meta from kz_content_items where id=$1", [j.item_id]);
     itemTopic=item?.topic||"материал";
-    if(item&&(item.meta.editorial||item.meta.editorialPending||item.meta.editorialRejectedHash)){const quality=await materialQuality(j.org_id,j.item_id);if(quality.requiresReview)throw new PublishError('Редакторская проверка не подтверждена для текущего текста. Проверьте материал перед отправкой.');}
     // инфографика — одна готовая картинка; у остальных материалов — картинка к посту (у карусели свои слайды)
     const infoAsset = item?.kind === "infographic" ? (await carouselAssets(j.item_id))[0] : undefined;
     const img = infoAsset ? await loadAsset(j.org_id, infoAsset.id) : item?.image_id && item.kind !== "carousel" ? await loadAsset(j.org_id, item.image_id) : null;
     // карусель: все слайды по порядку (загружаем только своими файлами организации)
-    const slideAssets = item?.kind === "carousel" ? await carouselAssets(j.item_id) : [];
-    const slides = item?.kind === "carousel" ? (await Promise.all(slideAssets.map((a) => loadAsset(j.org_id, a.id)))).filter((a): a is NonNullable<typeof a> => !!a).map((a) => ({ data: a.data, mime: a.mime })) : [];
-      if (item?.image_id && item.kind !== "carousel" && !img || infoAsset && !img || item?.kind === "carousel" && (!slides.length || slides.length !== slideAssets.length)) throw new PublishError("Изображения материала недоступны. Восстановите или создайте их заново перед публикацией.");
+    const slideAssets = item?.meta.crossMedia?.length ? item.meta.crossMedia.map(id=>({id})) : item?.kind === "carousel" ? await carouselAssets(j.item_id) : [];
+    const slides = slideAssets.length ? (await Promise.all(slideAssets.map((a) => loadAsset(j.org_id, a.id)))).filter((a): a is NonNullable<typeof a> => !!a).map((a) => ({ data: a.data, mime: a.mime })) : [];
+      if (item?.image_id && item.kind !== "carousel" && !img || infoAsset && !img || item?.kind === "carousel" && (!slides.length || slides.length !== slideAssets.length) || slideAssets.length!==slides.length) throw new PublishError("Изображения материала недоступны. Восстановите или создайте их заново перед публикацией.");
       const prov = ch && providerFor(ch.kind);
       if (!ch || !prov) throw new PublishError("Канал удалён или не поддерживается");
       // ссылки на сайт из настроек завода получают UTM-метки или короткий адрес со счётчиком; SEO-статьи не трогаем
       const fx = item && item.kind !== "seo" ? await one<{ brief: unknown; name: string }>("select f.brief,b.name from kz_content_items i left join kz_factories f on f.id=i.factory_id and f.org_id=i.org_id and f.brand_id=i.brand_id join kz_brands b on b.id=i.brand_id and b.org_id=i.org_id where i.id=$1", [j.item_id]) : null;
       const st = cleanSettings(fx?.brief);
-      const outText = await prepareLinks(withSignature(pollText(textForChannel(item?.body ?? "", item?.meta?.variants, ch.kind), item?.meta?.poll, ch.kind), item?.kind ?? "post", ch.signature), { orgId: j.org_id, itemId: j.item_id, channelId: j.channel_id, channelKind: ch.kind, ownLink: st.link, mode: st.linkMode, brandName: fx?.name ?? "" });
+      const outText = await prepareLinks(withSignature(pollText(crossText(textForChannel(item?.body ?? "", item?.meta?.variants, ch.kind), item?.meta?.crossSettings || {link:"",source:"",firstComment:"",disableNotifications:false,protectContent:false,disablePreview:false}), item?.meta?.poll, ch.kind), item?.kind ?? "post", ch.signature), { orgId: j.org_id, itemId: j.item_id, channelId: j.channel_id, channelKind: ch.kind, ownLink: st.link, mode: st.linkMode, brandName: fx?.name ?? "" });
+      const video=item?.meta.crossVideo?await loadAsset(j.org_id,item.meta.crossVideo):null;
+      if(item?.meta.crossVideo&&!video)throw new PublishError('Видеофайл недоступен');
       deliveryStarted=true;
-      const r = await prov.publish({ text: outText, publicationId: j.id, imageUrls: slides.length ? slideAssets.map(a => pubImageUrl(a.id)).filter((u): u is string => !!u) : undefined, poll: hasOptions(item?.meta?.poll) && ch.kind === "telegram" ? item?.meta?.poll : undefined, image: img ? { data: img.data, mime: img.mime } : undefined, imageUrl: slides.length ? (slideAssets[0] ? pubImageUrl(slideAssets[0].id) : undefined) : img ? pubImageUrl(infoAsset?.id ?? item!.image_id!) : undefined, images: slides.length ? slides : undefined, article: item?.kind === "seo" && item.meta?.seo ? { ...item.meta.seo, keywords: item.meta.seo.keywords ?? [], html: publicizeImages(item.body) } : undefined }, ch.kind === "vk" ? await vkPublishingCredentials(j.org_id,j.channel_id,ch.credentials,!!img||slides.length>0) : await socialChannelCredentials(j.org_id, j.channel_id, ch.kind, ch.credentials));
+      const r = await prov.publish({ text: outText, settings:item?.meta.crossSettings,video:video?{data:video.data,mime:video.mime}:undefined, publicationId: j.id, imageUrls: slides.length ? slideAssets.map(a => pubImageUrl(a.id)).filter((u): u is string => !!u) : undefined, poll: item?.meta.crossSettings?.poll || (hasOptions(item?.meta?.poll) && ch.kind === "telegram" ? item?.meta?.poll : undefined), image: img ? { data: img.data, mime: img.mime } : undefined, imageUrl: slides.length ? (slideAssets[0] ? pubImageUrl(slideAssets[0].id) : undefined) : img ? pubImageUrl(infoAsset?.id ?? item!.image_id!) : undefined, images: slides.length ? slides : undefined, article: item?.kind === "seo" && item.meta?.seo ? { ...item.meta.seo, keywords: item.meta.seo.keywords ?? [], html: publicizeImages(item.body) } : undefined }, ch.kind === "vk" ? await vkPublishingCredentials(j.org_id,j.channel_id,ch.credentials,!!img||slides.length>0) : await socialChannelCredentials(j.org_id, j.channel_id, ch.kind, ch.credentials));
       await q("update kz_publications set status='published', external_url=$2, error=$3, external_id=$4,published_at=now(), updated_at=now() where id=$1", [j.id, r.url, r.warning ?? null, r.externalId]);
       out.sent++;
       void notify(j.org_id, { kind: "published", title: `Опубликовано: ${(item?.topic ?? "материал").slice(0, 90)}`, body: ch.kind === "vk" ? "ВКонтакте" : ch.kind === "telegram" ? "Telegram" : ch.kind === "max" ? "MAX" : ch.kind, href: r.url || (await itemLink(j.item_id)), dedupe: `pub:${j.id}` });

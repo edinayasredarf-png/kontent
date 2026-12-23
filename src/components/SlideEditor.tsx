@@ -63,7 +63,7 @@ export function SlideEditor({ itemId, targets, colors }: { itemId: string; targe
   return <Canvas key={open.key} itemId={itemId} target={open} colors={colors} onClose={(saved) => { setOpen(null); if (saved) router.refresh(); }} />;
 }
 
-function Canvas({ itemId, target, colors, onClose }: { itemId: string; target: EditorTarget; colors: string[]; onClose: (saved: boolean) => void }) {
+export function Canvas({ itemId, target, colors, onClose, onSaveBlob }: { itemId: string; target: EditorTarget; colors: string[]; onClose: (saved: boolean) => void;onSaveBlob?:(blob:Blob)=>Promise<void> }) {
   const cv = useRef<HTMLCanvasElement>(null), file = useRef<HTMLInputElement>(null);
   const [size, setSize] = useState({ w: 1080, h: 1350 });
   const [bg, setBg] = useState<HTMLImageElement | null>(null);
@@ -77,7 +77,7 @@ function Canvas({ itemId, target, colors, onClose }: { itemId: string; target: E
   const [family, setFamily] = useState("Inter, system-ui, sans-serif");
 
   useEffect(() => { setFamily(getComputedStyle(document.body).fontFamily || "Inter, system-ui, sans-serif"); }, []);
-  useEffect(() => { loadImg(`/api/assets/${target.assetId}`).then((im) => { setBg(im); setSize({ w: im.naturalWidth, h: im.naturalHeight }); }).catch(() => setMsg("Не удалось загрузить слайд")); }, [target.assetId]);
+  useEffect(() => { if(!target.assetId)return;loadImg(`/api/assets/${target.assetId}`).then((im) => { setBg(im); setSize({ w: im.naturalWidth, h: im.naturalHeight }); }).catch(() => setMsg("Не удалось загрузить слайд")); }, [target.assetId]);
   useEffect(() => { const c = cv.current; if (c) { c.width = size.w; c.height = size.h; } }, [size]);
   useEffect(() => { const c = cv.current, ctx = c?.getContext("2d"); if (c && ctx) paint(ctx, size.w, size.h, showBg ? bg : null, bgColor, layers, family, sel, true); }, [layers, sel, bg, bgColor, showBg, size, family]);
 
@@ -122,6 +122,7 @@ function Canvas({ itemId, target, colors, onClose }: { itemId: string; target: E
       paint(out.getContext("2d")!, size.w, size.h, showBg ? bg : null, bgColor, layers, family, null, false);
       const blob = await new Promise<Blob | null>((r) => out.toBlob(r, "image/jpeg", 0.9));
       if (!blob) throw new Error("Не удалось собрать картинку");
+      if(onSaveBlob){await onSaveBlob(blob);onClose(true);return;}
       const fd = new FormData(); fd.set("id", itemId); fd.set("target", target.key); fd.set("file", new File([blob], "slide.jpg", { type: "image/jpeg" }));
       const res = await fetch("/api/editor/save", { method: "POST", body: fd });
       const j = await res.json().catch(() => ({}));

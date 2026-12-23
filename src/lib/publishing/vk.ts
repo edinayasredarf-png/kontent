@@ -118,8 +118,8 @@ export const vk: Provider = {
     // VK принимает только JPG, PNG и GIF; WebP и прочее он отбрасывает (пустой ответ загрузки), поэтому отправляем всё JPEG-ом
     const pics: Img[] = await Promise.all(raw.map(async (p) => /jpe?g/.test(p.mime) ? p : { data: await sharp(p.data).flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer(), mime: "image/jpeg" }));
     const message = toPlain(input.text).slice(0, 15000);
-    const post = async (attachment?: string, postToken = token) => call<{ post_id: number }>(postToken, "wall.post", { owner_id: `-${id}`, from_group: "1", message, ...(attachment ? { attachments: attachment } : {}) });
-    const done = (r: { post_id: number }, warning?: string) => {if(!Number.isSafeInteger(r?.post_id)||r.post_id<=0)throw new UncertainPostError("VK не подтвердил ID поста. Проверьте стену перед повтором.");return { externalId: String(r.post_id), url: `https://vk.com/wall-${id}_${r.post_id}`, warning };};
+    const post = async (attachment?: string, postToken = token) => call<{ post_id: number }>(postToken, "wall.post", { owner_id: `-${id}`, from_group: "1", message, ...(input.settings?.latitude!==undefined?{lat:String(input.settings.latitude),long:String(input.settings.longitude)}:{}), ...(attachment ? { attachments: attachment } : {}) });
+    const done = async (r: { post_id: number }, warning?: string) => {if(!Number.isSafeInteger(r?.post_id)||r.post_id<=0)throw new UncertainPostError("VK не подтвердил ID поста. Проверьте стену перед повтором.");if(input.settings?.firstComment){try{await call(token,'wall.createComment',{owner_id:`-${id}`,post_id:String(r.post_id),from_group:id,message:input.settings.firstComment});}catch{warning=[warning,'Пост опубликован, первый комментарий не отправился'].filter(Boolean).join('; ');}}return { externalId: String(r.post_id), url: `https://vk.com/wall-${id}_${r.post_id}`, warning };};
     const errs: string[] = [];
     let wallUploaded = false;
     // пробуем способы по очереди; пост не публикуется, пока не подготовлено вложение, а ошибка вложения не теряет текст
