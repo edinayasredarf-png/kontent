@@ -2,8 +2,7 @@ import { botConfigured, botLink, botUsername } from "@/lib/max-bot";
 import { can } from "@/lib/roles";
 import { pageCtx } from "@/lib/auth";
 import { q, one } from "@/lib/db";
-import { CrosspostingForm } from "@/components/CrosspostingForm";
-import { CrosspostingBoard } from "@/components/CrosspostingBoard";
+import { CrosspostingWorkspace } from "@/components/CrosspostingWorkspace";
 import { PRICES } from "@/lib/wallet";
 import { tokens } from "@/lib/tokens";
 import type { CrossDraft } from "@/lib/crossposting-store";
@@ -34,35 +33,20 @@ export default async function Page({
       )
     : null;
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold">Кросспостинг</h1>
-          <p className="mt-2 text-ink2">
-            Подготовка, планирование и публикация в ваших каналах.
-          </p>
-        </div>
-        <CrosspostingForm
-          key={initial?.id || "new"}
-          factories={factories}
-          channels={channels}
-          price={c.org.unlimited ? "без списания" : tokens(PRICES.edit)}
-          generatePrice={c.org.unlimited ? "без списания" : tokens(PRICES.post)}
-          imagePrice={c.org.unlimited ? "без списания" : tokens(PRICES.image)}
-          initial={initial || undefined}
-          manage={can(c.org.role, "manage")}
-          maxBot={
-            botConfigured()
-              ? { name: botUsername(), link: botLink() }
-              : undefined
-          }
-          storageScope={`${c.org.id}:${c.user.id}`}
-        />
-      </div>
-      <CrosspostingBoard
-        rows={sp.factory ? rows.filter((r) => r.factory === sp.factory) : rows}
-        factories={factories}
-      />
-    </div>
+    <CrosspostingWorkspace
+      key={initial?.id || "new"}
+      rows={sp.factory ? rows.filter((r) => r.factory === sp.factory) : rows}
+      factories={factories}
+      channels={channels}
+      price={c.org.unlimited ? "без списания" : tokens(PRICES.edit)}
+      generatePrice={c.org.unlimited ? "без списания" : tokens(PRICES.post)}
+      imagePrice={c.org.unlimited ? "без списания" : tokens(PRICES.image)}
+      initial={initial || undefined}
+      manage={can(c.org.role, "manage")}
+      maxBot={
+        botConfigured() ? { name: botUsername(), link: botLink() } : undefined
+      }
+      storageScope={`${c.org.id}:${c.user.id}`}
+    />
   );
 }

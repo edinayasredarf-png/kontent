@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import "./posting.css";
 import { CookieNotice } from "@/components/CookieNotice";
 import { UiEnhancer } from "@/components/UiEnhancer";
 import { SITE } from "@/lib/site";

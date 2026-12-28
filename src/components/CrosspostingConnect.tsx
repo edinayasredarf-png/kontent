@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ChannelConnectPanel } from "./ChannelConnectPanel";
 import { channelConnectionAvailability } from "@/lib/channel-connect-actions";
 import { SOCIAL_NAMES, type SocialProvider } from "@/lib/social-oauth-catalog";
+import { PostingSocialIcon } from "./PostingSocialIcon";
 import { MaxBotPanel } from "./MaxBotPanel";
 export function CrosspostingConnect({
   brandId,
@@ -37,19 +38,23 @@ export function CrosspostingConnect({
     );
   return (
     <div className="space-y-4">
-      <h3 className="font-semibold">Подключить аккаунт / канал</h3>
-      <div className="grid gap-2">
+      <div className="posting-connect-list">
         {Object.entries({
+          max: "MAX",
           vk: "ВКонтакте",
           telegram: "Telegram",
-          max: "MAX",
-          ...SOCIAL_NAMES,
+          facebook: "Facebook",
+          instagram: "Instagram",
+          pinterest: "Pinterest",
+          ok: "Одноклассники",
+          threads: "Threads",
         }).map(([key, label]) => (
           <button
             key={key}
             className="btn btn-ghost justify-between"
             onClick={() => setProvider(key as typeof provider)}
           >
+            <PostingSocialIcon kind={key} />
             {label}
             <span className="text-xs text-ink3">
               {key === "max"
@@ -61,6 +66,19 @@ export function CrosspostingConnect({
                   : "Требует настройки приложения"}
             </span>
           </button>
+        ))}
+        {["youtube", "tiktok"].map((key) => (
+          <a
+            key={key}
+            href={`/app/channels?kind=${key}`}
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-ghost"
+            title="Подключение через коннектор"
+          >
+            <PostingSocialIcon kind={key} />
+            {key === "youtube" ? "YouTube" : "TikTok"}
+          </a>
         ))}
       </div>
       {provider && provider !== "max" && (

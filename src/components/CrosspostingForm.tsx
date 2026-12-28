@@ -12,7 +12,29 @@ import {
   X,
   ArrowLeft,
   Pencil,
+  Upload,
+  Settings2,
+  Clock,
+  Smile,
+  FileText,
+  Hash,
+  CircleHelp,
+  ChevronLeft,
+  Undo2,
+  Redo2,
+  Eraser,
+  Link2,
+  Palette,
+  ArrowUp,
+  Heart,
+  MessageCircle,
+  Share2,
 } from "lucide-react";
+import { CrosspostingAiCatalog } from "./CrosspostingAiCatalog";
+import { PostingSocialIcon } from "./PostingSocialIcon";
+import { crosspostingDraftList } from "@/lib/crossposting-actions";
+import { crosspostingPreferences } from "@/lib/crossposting-actions";
+import type { CrossRow } from "@/lib/crossposting/list";
 import { CrosspostingConnect } from "./CrosspostingConnect";
 import { Canvas } from "./SlideEditor";
 import { CrosspostingSettings } from "./CrosspostingSettings";
@@ -48,7 +70,13 @@ export function CrosspostingForm({
   manage,
   maxBot,
   previewOnly = false,
+  drafts = [],
+  openRequest,
+  onOpenChange,
 }: {
+  drafts?: CrossRow[];
+  openRequest?: { panel: string; serial: number };
+  onOpenChange?: (value: boolean) => void;
   factories: Factory[];
   channels: Channel[];
   previewOnly?: boolean;
@@ -62,6 +90,7 @@ export function CrosspostingForm({
 }) {
   const storageKey = `crossposting:unsaved:${storageScope}:${initial?.id || "new"}`;
   const dialog = useRef<HTMLDivElement>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
   const router = useRouter(),
     [open, setOpen] = useState(!!initial),
     [draft, setDraft] = useState<CrossDraft>(
@@ -84,7 +113,7 @@ export function CrosspostingForm({
             variants: {},
           },
     ),
-    [panel, setPanel] = useState("preview"),
+    [panel, setPanel] = useState(""),
     [mobilePanel, setMobilePanel] = useState(false),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -106,6 +135,18 @@ export function CrosspostingForm({
     [past, setPast] = useState<CrossDraft[]>([]),
     [future, setFuture] = useState<CrossDraft[]>([]);
   const savedFactory = useRef(initial?.factory || "");
+  const [draftRows, setDraftRows] = useState(drafts);
+  const [aiTool, setAiTool] = useState(false),
+    [draftOldest, setDraftOldest] = useState(false);
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+  useEffect(() => {
+    if (openRequest) {
+      setOpen(true);
+      setPanel(openRequest.panel);
+    }
+  }, [openRequest]);
   const lock = useRef(false),
     current = useRef(draft);
   current.current = draft;
@@ -238,14 +279,51 @@ export function CrosspostingForm({
       setBusy(false);
     }
   }
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    await work(async () => {
+      const videos = files.filter(
+        (f) => f.type.startsWith("video/") || f.type === "image/gif",
+      );
+      if (videos.length > 1 || (videos.length && files.length > 1))
+        throw Error("Добавьте одно видео или несколько изображений");
+      const id = await save();
+      if (videos.length) {
+        const file = videos[0];
+        if (file.size > 20 * 1024 * 1024) throw Error("Максимум 20 МБ");
+        const response = await fetch(`/api/crossposting/media?item=${id}`, {
+          method: "POST",
+          body: file,
+        });
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error);
+        change({ videoId: result.id, videoMime: result.mime });
+        return;
+      }
+      if ((current.current.mediaIds?.length || 0) + files.length > 10)
+        throw Error("Максимум 10 изображений");
+      const added: string[] = [];
+      for (const file of files) {
+        const f = new FormData();
+        f.set("file", file);
+        added.push((await uploadCrossMedia(id, f)).id);
+      }
+      change({ mediaIds: [...(current.current.mediaIds || []), ...added] });
+      setMessage("Изображения добавлены");
+    });
+  }
   function choosePanel(key: string) {
+    if (key === "drafts" && !previewOnly)
+      crosspostingDraftList()
+        .then(setDraftRows)
+        .catch(() => setMessage("Не удалось обновить черновики"));
     setPanel(key);
     setMobilePanel(true);
   }
   useEffect(() => {
     if (!open) return;
     const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+
     const focus = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector<HTMLElement>("button")?.focus();
     const trap = (e: KeyboardEvent) => {
@@ -282,7 +360,11 @@ export function CrosspostingForm({
       : change({ variants: { ...draft.variants, [variant]: body } });
   return (
     <>
-      <button className="btn btn-primary" onClick={() => setOpen(true)}>
+      <button
+        hidden={!!onOpenChange}
+        className="btn btn-primary posting-launch"
+        onClick={() => setOpen(true)}
+      >
         <Plus size={18} />
         Создать публикацию
       </button>
@@ -292,11 +374,89 @@ export function CrosspostingForm({
           role="dialog"
           aria-modal="true"
           aria-label="Редактор кросспостинга"
-          className="fixed inset-0 z-[60] flex flex-col bg-surface text-ink"
+          className={`posting-editor ${panel ? "posting-has-panel" : ""}`}
         >
-          <header className="flex flex-wrap items-center gap-3 border-b border-line p-4">
+          <header className="posting-editor-header">
+            <h2>Новый пост</h2>
             <button
-              className="btn btn-ghost"
+              className={`posting-header-link ${panel === "preview" ? "active" : ""}`}
+              disabled={!text.trim() && !media.length}
+              onClick={() => choosePanel("preview")}
+            >
+              <Eye size={20} />
+              Предпросмотр
+            </button>
+            <button
+              className={`posting-header-link ${panel === "drafts" ? "active" : ""}`}
+              onClick={() => choosePanel("drafts")}
+            >
+              <Pencil size={20} />
+              Черновики
+            </button>
+            <div className="posting-history">
+              <button
+                className="pill"
+                disabled={busy || !past.length}
+                onClick={() => {
+                  const prev = past.at(-1)!;
+                  setFuture([current.current, ...future]);
+                  setPast(past.slice(0, -1));
+                  const restored = {
+                    ...prev,
+                    id: current.current.id,
+                    version: current.current.version,
+                    factory: current.current.version
+                      ? current.current.factory
+                      : prev.factory,
+                  };
+                  setDraft(restored);
+                  current.current = restored;
+                  setDirty(true);
+                }}
+              >
+                <Undo2 size={16} />
+                <span className="sr-only">Отменить</span>
+              </button>
+              <button
+                className="pill"
+                disabled={busy || !future.length}
+                onClick={() => {
+                  setPast([...past, current.current]);
+                  const restored = {
+                    ...future[0],
+                    id: current.current.id,
+                    version: current.current.version,
+                    factory: current.current.factory,
+                  };
+                  setDraft(restored);
+                  current.current = restored;
+                  setFuture(future.slice(1));
+                  setDirty(true);
+                }}
+              >
+                <Redo2 size={16} />
+                <span className="sr-only">Повторить</span>
+              </button>
+              <button
+                className="pill"
+                disabled={busy}
+                onClick={() => {
+                  if (confirm("Очистить текст, вложения и настройки?"))
+                    change({
+                      body: "",
+                      mediaIds: [],
+                      videoId: null,
+                      variants: {},
+                      settings: cleanCrossSettings({}),
+                    });
+                }}
+              >
+                <Eraser size={16} />
+                <span className="sr-only">Очистить</span>
+              </button>
+            </div>
+            <button
+              className="posting-editor-close"
               aria-label="Закрыть редактор"
               onClick={() => {
                 if (
@@ -308,135 +468,16 @@ export function CrosspostingForm({
                   setOpen(false);
               }}
             >
-              <ArrowLeft size={18} />
+              <X size={22} />
             </button>
-            <h2 className="mr-auto text-xl font-semibold">
-              Редактор публикации
-            </h2>
-            <button
-              className="pill"
-              disabled={busy || !past.length}
-              onClick={() => {
-                const prev = past.at(-1)!;
-                setFuture([current.current, ...future]);
-                setPast(past.slice(0, -1));
-                const restored = {
-                  ...prev,
-                  id: current.current.id,
-                  version: current.current.version,
-                  factory: current.current.version
-                    ? current.current.factory
-                    : prev.factory,
-                };
-                setDraft(restored);
-                current.current = restored;
-                setDirty(true);
-              }}
-            >
-              Отменить
-            </button>
-            <button
-              className="pill"
-              disabled={busy || !future.length}
-              onClick={() => {
-                setPast([...past, current.current]);
-                const restored = {
-                  ...future[0],
-                  id: current.current.id,
-                  version: current.current.version,
-                  factory: current.current.factory,
-                };
-                setDraft(restored);
-                current.current = restored;
-                setFuture(future.slice(1));
-                setDirty(true);
-              }}
-            >
-              Повторить
-            </button>
-            <button
-              className="pill"
-              disabled={busy}
-              onClick={() => {
-                if (confirm("Очистить текст, вложения и настройки?"))
-                  change({
-                    body: "",
-                    mediaIds: [],
-                    videoId: null,
-                    variants: {},
-                    settings: cleanCrossSettings({}),
-                  });
-              }}
-            >
-              Очистить
-            </button>
-            {[
-              ["preview", "Предпросмотр"],
-              ["ai", "ИИ-ассистент"],
-              ["channels", "Каналы"],
-              ["schedule", "Расписание"],
-              ["settings", "Настройки"],
-              ["chat", "Чат"],
-            ].map(([key, label]) => (
-              <button
-                key={key}
-                className={`btn ${panel === key ? "btn-primary" : "btn-ghost"}`}
-                onClick={() => choosePanel(key)}
-              >
-                {label}
-              </button>
-            ))}
           </header>
-          <div className="min-h-0 flex-1 overflow-auto lg:flex lg:overflow-hidden">
-            <main className="min-w-0 flex-1 overflow-auto p-5 md:p-8">
-              <fieldset
-                aria-busy={busy}
-                className="mx-auto max-w-4xl space-y-6"
-              >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-2">
-                    <span className="label">Завод / бренд</span>
-                    <select
-                      className="input"
-                      value={draft.factory}
-                      onChange={(e) => {
-                        change({
-                          factory: e.target.value,
-                          channels: [],
-                          schedule: {},
-                        });
-                        setImage("");
-                        setVariant("all");
-                        void work(async () => {
-                          await save();
-                        });
-                      }}
-                    >
-                      {factories.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="space-y-2">
-                    <span className="label">Формат</span>
-                    <select
-                      className="input"
-                      value={draft.kind}
-                      onChange={(e) => change({ kind: e.target.value })}
-                    >
-                      <option value="post">Пост</option>
-                      <option value="article">Длинный пост</option>
-                      <option value="carousel">Альбом / карусель</option>
-                      <option disabled>
-                        История · требуется отдельный доступ API
-                      </option>
-                    </select>
-                  </label>
-                </div>
-                <section className="space-y-3 rounded-3xl bg-tile p-5">
-                  <div className="flex flex-wrap gap-2">
+          <div className="posting-editor-body">
+            <main className="posting-editor-main">
+              <fieldset aria-busy={busy} className="posting-editor-fields">
+                <section className="posting-text-box">
+                  <div
+                    className={`posting-variant-tabs ${chosen.length ? "" : "posting-hidden"}`}
+                  >
                     <button className="pill" onClick={() => setVariant("all")}>
                       Общий текст
                     </button>
@@ -452,69 +493,143 @@ export function CrosspostingForm({
                     ))}
                   </div>
                   <label className="block space-y-2">
-                    <span className="label">
+                    <span className="sr-only">
                       {variant === "all"
                         ? "Текст публикации"
                         : `Версия для ${variant}`}
                     </span>
                     <textarea
-                      className="input min-h-72 !bg-surface"
+                      className="posting-text-input"
                       value={text}
                       maxLength={20000}
                       onChange={(e) => setText(e.target.value)}
                       placeholder="Что нового?"
                     />
                   </label>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-ink2">
-                    <span className="mr-auto">
-                      {text.length.toLocaleString("ru-RU")} символов
-                    </span>
-                    {["😀", "❤️", "✅", "👉", "🔥"].map((emoji) => (
+                  <div className="posting-text-toolbar">
+                    <div className="posting-text-icons">
                       <button
-                        key={emoji}
-                        className="p-2"
-                        onClick={() => setText(text + emoji)}
+                        title="Добавить эмодзи"
+                        onClick={() => setText(text + " 😀")}
                       >
-                        {emoji}
+                        <Smile size={22} />
                       </button>
-                    ))}
-                    <button className="pill" onClick={() => choosePanel("ai")}>
-                      <Sparkles size={14} />
-                      Доработать ИИ
-                    </button>
+                      <button
+                        title="Выбрать черновик"
+                        onClick={() => choosePanel("drafts")}
+                      >
+                        <FileText size={22} />
+                      </button>
+                      <button
+                        title="Подобрать хештеги"
+                        onClick={() => {
+                          setAiMode("hashtags");
+                          setAiTool(true);
+                          choosePanel("ai");
+                        }}
+                      >
+                        <Hash size={22} />
+                      </button>
+                      <button
+                        title="Формат и настройки текста"
+                        onClick={() => choosePanel("settings")}
+                      >
+                        <CircleHelp size={22} />
+                      </button>
+                    </div>
+                    <div className="posting-text-actions">
+                      <button
+                        className={`posting-mini ${panel === "ai" ? "active" : ""}`}
+                        onClick={() => {
+                          setAiTool(false);
+                          choosePanel("ai");
+                        }}
+                      >
+                        <Sparkles size={21} />
+                        Чат GPT
+                      </button>
+                      <button
+                        className="posting-mini posting-generate"
+                        disabled={!text.trim()}
+                        onClick={() => choosePanel("image")}
+                      >
+                        <ImagePlus size={21} />
+                        Создать изображение
+                      </button>
+                      <span className="posting-char-count">
+                        А {text.length}
+                      </span>
+                    </div>
                   </div>
                 </section>
-                <section className="space-y-3">
+                {panel && (
+                  <div className="posting-quick-prompt">
+                    <input
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      placeholder="Напиши мне про..."
+                    />
+                    <button
+                      aria-label="Открыть настройки генерации"
+                      onClick={() => {
+                        setAiTool(true);
+                        choosePanel("ai");
+                      }}
+                    >
+                      <Pencil size={20} />
+                    </button>
+                    <button
+                      aria-label="Написать пост"
+                      disabled={!aiPrompt.trim() || busy}
+                      onClick={() =>
+                        void work(async () => {
+                          const r = await crosspostingWrite(
+                            draft.factory,
+                            "post",
+                            aiPrompt,
+                            text,
+                            aiStyle,
+                            aiLanguage,
+                            aiLength,
+                          );
+                          if (!r.ok) throw Error(r.error);
+                          setResults((v) => [r.text, ...v].slice(0, 5));
+                          setAiTool(true);
+                          choosePanel("ai");
+                        })
+                      }
+                    >
+                      <ArrowUp size={18} />
+                    </button>
+                  </div>
+                )}
+                <section className="posting-media-section">
                   <h3 className="text-lg font-semibold">Фото и видео</h3>
                   <div
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
                       e.preventDefault();
-                      const files = Array.from(e.dataTransfer.files);
-                      void work(async () => {
-                        if (media.length + files.length > 10)
-                          throw Error("Максимум 10 изображений");
-                        const id = await save(),
-                          added: string[] = [];
-                        for (const file of files) {
-                          const f = new FormData();
-                          f.set("file", file);
-                          added.push((await uploadCrossMedia(id, f)).id);
-                        }
-                        change({
-                          mediaIds: [
-                            ...(current.current.mediaIds || []),
-                            ...added,
-                          ],
-                        });
-                      });
+                      void addFiles(Array.from(e.dataTransfer.files));
                     }}
-                    className="space-y-3 rounded-2xl border border-dashed border-line p-4"
+                    className={`posting-dropzone ${media.length ? "has-media" : ""}`}
                   >
-                    <p className="text-xs text-ink2">
-                      Перетащите изображения в эту область
+                    <p
+                      className="text-xs text-ink2"
+                      role="button"
+                      tabIndex={0}
+                      aria-label="Загрузить фото или видео"
+                      onClick={() => uploadInput.current?.click()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          uploadInput.current?.click();
+                        }
+                      }}
+                    >
+                      <Upload size={23} />
+                      Перетащите фото, GIF или видео в это окно
                     </p>
-                    <div className="flex flex-wrap gap-3">
+                    <div className="posting-upload-tools">
                       <button
                         className="btn btn-ghost"
                         onClick={() => {
@@ -522,37 +637,22 @@ export function CrosspostingForm({
                           choosePanel("canvas");
                         }}
                       >
-                        Создать в холсте
+                        <Palette size={22} />
+                        Создать в Холсте
                       </button>
                       <label className="btn btn-ghost cursor-pointer">
                         <ImagePlus size={16} />
                         Загрузить
                         <input
+                          ref={uploadInput}
                           className="sr-only"
                           type="file"
                           multiple
-                          accept="image/jpeg,image/png,image/webp"
+                          accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm"
                           onChange={(e) => {
                             const files = Array.from(e.target.files || []);
-                            if (!files.length) return;
-                            void work(async () => {
-                              if (media.length + files.length > 10)
-                                throw Error("Максимум 10 изображений");
-                              const id = await save(),
-                                added: string[] = [];
-                              for (const file of files) {
-                                const f = new FormData();
-                                f.set("file", file);
-                                added.push((await uploadCrossMedia(id, f)).id);
-                              }
-                              change({
-                                mediaIds: [
-                                  ...(current.current.mediaIds || []),
-                                  ...added,
-                                ],
-                              });
-                              setMessage("Изображения добавлены");
-                            });
+                            e.target.value = "";
+                            void addFiles(files);
                           }}
                         />
                       </label>
@@ -560,7 +660,8 @@ export function CrosspostingForm({
                         className="btn btn-ghost"
                         onClick={() => choosePanel("library")}
                       >
-                        Библиотека / Unsplash
+                        <ImagePlus size={22} />
+                        Unsplash
                       </button>
                       <label className="btn btn-ghost cursor-pointer">
                         Видео / GIF
@@ -592,6 +693,31 @@ export function CrosspostingForm({
                       >
                         <Sparkles size={16} />
                         Создать изображение
+                      </button>
+                      <button
+                        className="btn btn-ghost"
+                        disabled={busy || media.length >= 10}
+                        onClick={() => {
+                          const url = window.prompt(
+                            "URL изображения (https://…)",
+                          );
+                          if (url)
+                            void work(async () => {
+                              const id = await save(),
+                                f = new FormData();
+                              f.set("url", url);
+                              const r = await uploadCrossMedia(id, f);
+                              change({
+                                mediaIds: [
+                                  ...(current.current.mediaIds || []),
+                                  r.id,
+                                ],
+                              });
+                            });
+                        }}
+                      >
+                        <Link2 size={22} />
+                        По ссылке
                       </button>
                     </div>
                   </div>
@@ -678,29 +804,7 @@ export function CrosspostingForm({
                       </div>
                     ))}
                   </div>
-                  <button
-                    className="btn btn-ghost"
-                    disabled={busy || media.length >= 10}
-                    onClick={() => {
-                      const url = window.prompt("URL изображения (https://…)");
-                      if (url)
-                        void work(async () => {
-                          const id = await save(),
-                            f = new FormData();
-                          f.set("url", url);
-                          const r = await uploadCrossMedia(id, f);
-                          change({
-                            mediaIds: [
-                              ...(current.current.mediaIds || []),
-                              r.id,
-                            ],
-                          });
-                        });
-                    }}
-                  >
-                    По ссылке
-                  </button>
-                  <p className="text-xs text-ink3">
+                  <p className="posting-media-hint">
                     До 10 изображений, JPG, PNG или WebP до 4 МБ каждое. Порядок
                     сохраняется при публикации.
                   </p>
@@ -720,55 +824,78 @@ export function CrosspostingForm({
                     </button>
                   </div>
                 )}
-                <section className="rounded-3xl bg-tile p-5">
-                  <h3 className="mb-3 font-semibold">Куда опубликовать</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {available.map((c) => (
-                      <label
-                        key={c.id}
-                        className="flex cursor-pointer items-center gap-2 rounded-full bg-surface px-4 py-2 has-[:checked]:ring-2 has-[:checked]:ring-blue-500"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={draft.channels.includes(c.id)}
-                          onChange={(e) =>
-                            change({
-                              channels: e.target.checked
-                                ? [...draft.channels, c.id]
-                                : draft.channels.filter((id) => id !== c.id),
-                            })
-                          }
-                        />
-                        {c.title}
-                        <span className="text-xs text-ink3">{c.kind}</span>
-                      </label>
-                    ))}
+                <section className="posting-settings-shortcut">
+                  <h3>Настройки поста</h3>
+                  <button
+                    className="posting-mini"
+                    onClick={() => choosePanel("settings")}
+                  >
+                    <Settings2 size={22} />
+                    Настройки поста
+                  </button>
+                </section>
+                <section className="posting-publish-time">
+                  <div>
+                    <h3>Время публикации</h3>
+                    <button onClick={() => choosePanel("schedule")}>
+                      <Clock size={21} />
+                      Одновременно
+                    </button>
                   </div>
-                  {!available.length && (
-                    <p className="text-sm text-ink2">
-                      Нет каналов этого бренда.{" "}
-                      <a
-                        className="underline"
-                        href="/app/channels"
-                        target="_blank"
+                  {chosen.map((c) => (
+                    <div key={c.id} className="posting-selected-channel">
+                      <PostingSocialIcon kind={c.kind} />
+                      <span>{c.title}</span>
+                      <button onClick={() => choosePanel("schedule")}>
+                        <Clock size={18} />
+                        {draft.schedule?.[c.id]
+                          ? new Date(draft.schedule[c.id]).toLocaleString(
+                              "ru-RU",
+                            )
+                          : date
+                            ? `${date} ${time}`
+                            : "Сейчас"}
+                      </button>
+                      <button
+                        aria-label={`Убрать ${c.title}`}
+                        onClick={() =>
+                          change({
+                            channels: draft.channels.filter(
+                              (id) => id !== c.id,
+                            ),
+                          })
+                        }
                       >
-                        Подключить канал
-                      </a>
-                    </p>
-                  )}
+                        <X size={17} />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    className="posting-add-channel"
+                    onClick={() => choosePanel("channels")}
+                  >
+                    <span>
+                      <Plus size={23} />
+                    </span>
+                    Добавить паблик
+                  </button>
                 </section>
               </fieldset>
             </main>
             <aside
-              className={`${mobilePanel ? "" : "hidden lg:block"} max-lg:fixed max-lg:inset-x-2 max-lg:top-32 max-lg:bottom-36 max-lg:z-[70] max-lg:rounded-3xl max-lg:shadow-2xl shrink-0 overflow-auto border-l border-line bg-tile p-5 lg:w-[390px]`}
+              className={`posting-editor-panel posting-panel-${panel} ${panel ? "" : "posting-hidden"}`}
             >
               <button
-                className="btn btn-ghost mb-3 lg:hidden"
-                onClick={() => setMobilePanel(false)}
+                className="posting-panel-back"
+                aria-label="Закрыть панель"
+                onClick={() => {
+                  setPanel("");
+                  setMobilePanel(false);
+                }}
               >
-                Закрыть панель
+                <ChevronLeft size={22} />
               </button>
-              <fieldset disabled={busy}>
+              <fieldset aria-busy={busy}>
                 {panel === "preview" && (
                   <>
                     <h3 className="mb-4 text-lg font-semibold">Предпросмотр</h3>
@@ -777,15 +904,19 @@ export function CrosspostingForm({
                         ? chosen
                         : [{ id: "preview", title: "Ваш канал", kind: "post" }]
                       ).map((c) => (
-                        <article
-                          key={c.id}
-                          className="space-y-4 rounded-3xl bg-surface p-5"
-                        >
-                          <div className="font-semibold">
-                            {c.title}
-                            <span className="ml-2 text-xs text-ink3">
-                              {c.kind}
-                            </span>
+                        <article key={c.id} className="posting-preview-card">
+                          <div className="posting-preview-author">
+                            <PostingSocialIcon kind={c.kind} />
+                            <div>
+                              {c.title}
+                              <span className="ml-2 text-xs text-ink3">
+                                {c.kind}
+                              </span>
+                              <small>
+                                {date || new Date().toLocaleDateString("ru-RU")}{" "}
+                                {time}
+                              </small>
+                            </div>
                           </div>
                           <p className="whitespace-pre-wrap break-words text-sm leading-6">
                             {crossText(draft.variants[c.kind] || draft.body, {
@@ -826,7 +957,9 @@ export function CrosspostingForm({
                             />
                           )}
                           {media.length ? (
-                            <div className="grid grid-cols-2 gap-1">
+                            <div
+                              className={`grid ${media.length > 1 ? "grid-cols-2" : "grid-cols-1"} gap-1`}
+                            >
                               {media.map((id) => (
                                 <img
                                   key={id}
@@ -845,14 +978,115 @@ export function CrosspostingForm({
                               />
                             )
                           )}
+                          <div className="posting-preview-reactions">
+                            <Heart size={20} />
+                            <MessageCircle size={20} />
+                            <Share2 size={20} />
+                          </div>
                         </article>
                       ))}
                     </div>
                   </>
                 )}
-                {panel === "ai" && (
+                {panel === "drafts" && (
+                  <div className="posting-drafts-panel">
+                    <h3>Черновики</h3>
+                    <button
+                      className="posting-outline"
+                      onClick={() => setDraftOldest(!draftOldest)}
+                    >
+                      {draftOldest ? "Сначала старые" : "Сначала новые"}
+                    </button>
+                    <div className="posting-draft-grid">
+                      {[...draftRows]
+                        .sort(
+                          (a, b) =>
+                            (draftOldest ? 1 : -1) *
+                            (Date.parse(a.created) - Date.parse(b.created)),
+                        )
+                        .map((r) => (
+                          <a
+                            key={r.id}
+                            href={`/app/crossposting?edit=${r.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              void work(async () => {
+                                if (dirty) await save();
+                                router.push(`/app/crossposting?edit=${r.id}`);
+                                router.refresh();
+                              });
+                            }}
+                          >
+                            <span className="posting-draft-tag">
+                              Черновик <ImagePlus size={17} />
+                            </span>
+                            <p>{r.body || r.topic}</p>
+                            {(r.media[0] || r.image_id) && (
+                              <img
+                                src={`/api/assets/${r.media[0] || r.image_id}`}
+                                alt="Изображение черновика"
+                              />
+                            )}
+                            <footer>
+                              {r.targets?.map((t) => (
+                                <span key={t.channel}>
+                                  <PostingSocialIcon kind={t.kind} size={23} />
+                                  {t.channel}
+                                </span>
+                              ))}
+                              <span>☆</span>
+                            </footer>
+                          </a>
+                        ))}
+                    </div>
+                    {!draftRows.length && (
+                      <p className="posting-panel-empty">
+                        Пока нет сохранённых черновиков
+                      </p>
+                    )}
+                  </div>
+                )}
+                {panel === "ai" && !aiTool && (
+                  <CrosspostingAiCatalog
+                    previewOnly={previewOnly}
+                    onSelect={(mode) => {
+                      if (mode === "chat") {
+                        choosePanel("chat");
+                        return;
+                      }
+                      setAiMode(
+                        mode === "rewrite" || mode === "correct"
+                          ? "draft"
+                          : mode,
+                      );
+                      if (mode === "correct")
+                        setAiPrompt("Исправь ошибки, сохранив смысл: " + text);
+                      setAiTool(true);
+                    }}
+                    onCard={(card) => {
+                      if (card.id.startsWith("assistant:")) {
+                        setAiMode(card.prompt);
+                        setAiTool(true);
+                      } else {
+                        setAiPrompt(card.prompt);
+                        setResults(card.text ? [card.text] : []);
+                        setAiTool(true);
+                      }
+                    }}
+                  />
+                )}
+                {panel === "ai" && aiTool && (
                   <>
-                    <h3 className="mb-4 text-lg font-semibold">ИИ-ассистент</h3>
+                    <button
+                      className="posting-header-link"
+                      onClick={() => setAiTool(false)}
+                    >
+                      <ChevronLeft size={18} />
+                      Ассистенты
+                    </button>
+                    <h3 className="mb-4 text-lg font-semibold">
+                      Написать пост
+                    </h3>
                     <div className="mb-5 space-y-3">
                       <select
                         className="input"
@@ -965,6 +1199,32 @@ export function CrosspostingForm({
                           className="space-y-2 rounded-2xl bg-surface p-4"
                         >
                           <p className="whitespace-pre-wrap text-sm">{r}</p>
+                          <button
+                            className="pill"
+                            onClick={() =>
+                              void work(async () => {
+                                const prefs = await crosspostingPreferences();
+                                await crosspostingPreferences({
+                                  ...prefs,
+                                  cards: [
+                                    ...prefs.cards,
+                                    {
+                                      id: crypto.randomUUID(),
+                                      name:
+                                        aiPrompt.slice(0, 100) ||
+                                        "Написать пост",
+                                      prompt: aiPrompt,
+                                      text: r,
+                                      created: new Date().toISOString(),
+                                    },
+                                  ],
+                                });
+                                setMessage("Карточка сохранена");
+                              })
+                            }
+                          >
+                            Сохранить
+                          </button>
                           <button className="pill" onClick={() => setText(r)}>
                             Добавить в пост
                           </button>
@@ -1022,10 +1282,70 @@ export function CrosspostingForm({
                   />
                 )}
                 {panel === "settings" && (
-                  <CrosspostingSettings
-                    value={draft.settings}
-                    onChange={(settings) => change({ settings })}
-                  />
+                  <>
+                    <h3>Настройки поста</h3>
+                    <label className="label">
+                      Версия текста
+                      <select
+                        className="input"
+                        value={variant}
+                        onChange={(e) => setVariant(e.target.value)}
+                      >
+                        <option value="all">Общий текст</option>
+                        {[...new Set(chosen.map((c) => c.kind))].map((k) => (
+                          <option key={k} value={k}>
+                            {k}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-2">
+                        <span className="label">Завод / бренд</span>
+                        <select
+                          className="input"
+                          value={draft.factory}
+                          onChange={(e) => {
+                            change({
+                              factory: e.target.value,
+                              channels: [],
+                              schedule: {},
+                            });
+                            setImage("");
+                            setVariant("all");
+                            void work(async () => {
+                              await save();
+                            });
+                          }}
+                        >
+                          {factories.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-2">
+                        <span className="label">Формат</span>
+                        <select
+                          className="input"
+                          value={draft.kind}
+                          onChange={(e) => change({ kind: e.target.value })}
+                        >
+                          <option value="post">Пост</option>
+                          <option value="article">Длинный пост</option>
+                          <option value="carousel">Альбом / карусель</option>
+                          <option disabled>
+                            История · требуется отдельный доступ API
+                          </option>
+                        </select>
+                      </label>
+                    </div>
+                    <CrosspostingSettings
+                      value={draft.settings}
+                      onChange={(settings) => change({ settings })}
+                    />
+                  </>
                 )}
                 {panel === "chat" && (
                   <CrosspostingChat
@@ -1097,7 +1417,51 @@ export function CrosspostingForm({
                 )}
                 {panel === "channels" && (
                   <div className="space-y-4">
-                    <h3 className="text-lg font-semibold">Каналы бренда</h3>
+                    <h3 className="text-lg font-semibold">
+                      Подключить аккаунт/паблик
+                    </h3>{" "}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-2">
+                        <span className="label">Завод / бренд</span>
+                        <select
+                          className="input"
+                          value={draft.factory}
+                          onChange={(e) => {
+                            change({
+                              factory: e.target.value,
+                              channels: [],
+                              schedule: {},
+                            });
+                            setImage("");
+                            setVariant("all");
+                            void work(async () => {
+                              await save();
+                            });
+                          }}
+                        >
+                          {factories.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-2">
+                        <span className="label">Формат</span>
+                        <select
+                          className="input"
+                          value={draft.kind}
+                          onChange={(e) => change({ kind: e.target.value })}
+                        >
+                          <option value="post">Пост</option>
+                          <option value="article">Длинный пост</option>
+                          <option value="carousel">Альбом / карусель</option>
+                          <option disabled>
+                            История · требуется отдельный доступ API
+                          </option>
+                        </select>
+                      </label>
+                    </div>
                     <CrosspostingConnect
                       manage={manage}
                       maxBot={maxBot}
@@ -1110,9 +1474,21 @@ export function CrosspostingForm({
                       }
                     />
                     {available.map((c) => (
-                      <div key={c.id} className="rounded-2xl bg-surface p-4">
-                        {c.title} · {c.kind}
-                      </div>
+                      <label key={c.id} className="posting-select-channel">
+                        <PostingSocialIcon kind={c.kind} />
+                        <span>{c.title}</span>
+                        <input
+                          type="checkbox"
+                          checked={draft.channels.includes(c.id)}
+                          onChange={(e) =>
+                            change({
+                              channels: e.target.checked
+                                ? [...draft.channels, c.id]
+                                : draft.channels.filter((id) => id !== c.id),
+                            })
+                          }
+                        />
+                      </label>
                     ))}
                     <a
                       className="btn btn-primary"
@@ -1201,10 +1577,9 @@ export function CrosspostingForm({
               </fieldset>
             </aside>
           </div>
-          <footer className="flex flex-wrap items-center gap-3 border-t border-line bg-surface p-4">
-            <p role="status" className="mr-auto text-sm text-ink2">
-              {message ||
-                (dirty ? "Есть несохранённые изменения" : "Черновик сохранён")}
+          <footer className="posting-editor-footer">
+            <p role="status" className="posting-save-status">
+              {message || (dirty ? "Есть несохранённые изменения" : "")}
             </p>
             <button
               disabled={busy || !draft.factory}
@@ -1218,7 +1593,7 @@ export function CrosspostingForm({
               }
             >
               <Save size={16} />
-              Сохранить черновик
+              Сохранить как черновик
             </button>
             <button
               disabled={busy || !draft.body.trim() || !chosen.length}

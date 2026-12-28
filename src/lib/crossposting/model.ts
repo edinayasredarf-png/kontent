@@ -98,6 +98,8 @@ export function crossChecks(
   return result;
 }
 export interface AiCard {
+  text?: string;
+  created?: string;
   id: string;
   name: string;
   prompt: string;

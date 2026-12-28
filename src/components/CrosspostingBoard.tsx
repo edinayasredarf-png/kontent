@@ -10,7 +10,20 @@ import {
   Grid2X2,
   Download,
   RefreshCw,
+  ImagePlus,
+  ChevronRight,
+  Eye,
+  Infinity as InfinityIcon,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Archive,
+  ArrowDownWideNarrow,
+  Columns2,
+  X,
 } from "lucide-react";
+import { PostingCalendar } from "./PostingCalendar";
+import { PostingSocialIcon } from "./PostingSocialIcon";
 import type { CrossRow } from "@/lib/crossposting/list";
 import {
   cancelCrosspost,
@@ -45,12 +58,19 @@ const status = (r: CrossRow) =>
 export function CrosspostingBoard({
   rows,
   factories,
+  onCreate,
+  onDrafts,
 }: {
+  onCreate?: () => void;
+  onDrafts?: () => void;
   rows: CrossRow[];
   factories: { id: string; name: string }[];
 }) {
   const router = useRouter(),
     [view, setView] = useState("list"),
+    [filters, setFilters] = useState(false),
+    [type, setType] = useState(""),
+    [reverse, setReverse] = useState(false),
     [state, setState] = useState(""),
     [factory, setFactory] = useState(""),
     [platform, setPlatform] = useState(""),
@@ -67,6 +87,12 @@ export function CrosspostingBoard({
   const filtered = rows.filter(
     (r) =>
       (!state || status(r) === state) &&
+      (!type ||
+        (type === "image"
+          ? !!(r.media.length || r.image_id)
+          : type === "video"
+            ? !!r.video
+            : r.kind === type)) &&
       (!factory || r.factory === factory) &&
       (!platform ||
         [...r.publications, ...(r.targets || [])].some(
@@ -136,7 +162,10 @@ export function CrosspostingBoard({
     return d;
   });
   const card = (r: CrossRow) => (
-    <article key={r.id} className="space-y-3 rounded-3xl bg-tile p-5">
+    <article
+      key={r.id}
+      className="posting-board-card space-y-3 rounded-3xl bg-tile p-5"
+    >
       <div className="flex items-start gap-3">
         {(r.media[0] || r.image_id) && (
           <img
@@ -286,64 +315,96 @@ export function CrosspostingBoard({
     </article>
   );
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap gap-2">
-        <button
-          className="pill"
-          onClick={() => {
-            setState("");
-            setPage(1);
-          }}
-        >
-          Все · {rows.length}
+    <div
+      className={`posting-board ${filters ? "posting-board-with-filters" : ""}`}
+    >
+      <div className="posting-board-toolbar">
+        <button className="posting-create" onClick={onCreate}>
+          <ImagePlus size={21} />
+          Создать пост
         </button>
-        {Object.entries(labels)
-          .filter(([k]) => rows.some((r) => status(r) === k))
-          .map(([k, label]) => (
-            <button
-              key={k}
-              className={`pill ${state === k ? "ring-2 ring-blue-500" : ""}`}
-              onClick={() => {
-                setState(k);
-                setPage(1);
-              }}
-            >
-              {label} · {rows.filter((r) => status(r) === k).length}
-            </button>
-          ))}
-        <button
-          className="pill"
-          onClick={() => {
-            setFavorite(!favorite);
-            setPage(1);
-          }}
-        >
-          <Star size={14} />
-          {favorite ? "Все" : "Избранное"}
+        <button className="posting-outline" onClick={onDrafts}>
+          Черновики
+          <ChevronRight size={20} />
         </button>
-        <button className="pill" onClick={() => router.refresh()}>
-          <RefreshCw size={14} />
-        </button>
-        <div className="ml-auto flex gap-1">
+        <div className="posting-board-views">
           {(
             [
               ["list", List],
+              ["week", Columns2],
               ["grid", Grid2X2],
-              ["week", CalendarDays],
             ] as const
-          ).map(([k, Icon]) => (
+          ).map(([key, Icon]) => (
             <button
-              key={String(k)}
-              className="pill"
-              aria-label={String(k)}
-              onClick={() => setView(String(k))}
+              key={key}
+              aria-label={
+                key === "list"
+                  ? "Список"
+                  : key === "week"
+                    ? "Календарь"
+                    : "Сетка"
+              }
+              className={view === key ? "active" : ""}
+              onClick={() => setView(key)}
             >
-              {typeof Icon !== "string" && <Icon size={16} />}
+              <Icon size={22} />
             </button>
           ))}
+          <button
+            aria-label="Фильтры постов"
+            className={`posting-filter-toggle ${filters ? "active" : ""}`}
+            onClick={() => setFilters(!filters)}
+          >
+            <Eye size={21} />
+            <ChevronRight size={12} />
+          </button>
         </div>
       </div>
-      <div className="grid items-start gap-5 lg:grid-cols-[1fr_280px]">
+      {rows.length > 0 && (
+        <div className="posting-status-toolbar">
+          <button title="Обновить" onClick={() => router.refresh()}>
+            <RefreshCw size={19} />
+          </button>
+          <button title="Изменить порядок" onClick={() => setReverse(!reverse)}>
+            <ArrowDownWideNarrow size={20} />
+          </button>
+          {(
+            [
+              ["", InfinityIcon, "Все"],
+              ["scheduled", Clock, "Запланированы"],
+              ["published", CheckCircle2, "Опубликованы"],
+              ["draft", Archive, "Черновики"],
+              ["failed", AlertCircle, "Ошибки"],
+            ] as const
+          ).map(([key, Icon, label]) => (
+            <button
+              key={key}
+              title={label}
+              aria-label={label}
+              className={state === key ? "active" : ""}
+              onClick={() => {
+                setState(key);
+                setPage(1);
+              }}
+            >
+              <Icon size={16} />
+              {rows.filter((r) => !key || status(r) === key).length}
+            </button>
+          ))}
+          <button
+            title="Избранное"
+            aria-label="Избранное"
+            className={favorite ? "active" : ""}
+            onClick={() => {
+              setFavorite(!favorite);
+              setPage(1);
+            }}
+          >
+            <Star size={17} fill={favorite ? "currentColor" : "none"} />
+          </button>
+        </div>
+      )}
+      <div className="posting-board-layout">
         <main className="min-w-0">
           {message && (
             <div
@@ -422,14 +483,22 @@ export function CrosspostingBoard({
                   view === "grid" ? "grid gap-3 md:grid-cols-2" : "space-y-3"
                 }
               >
-                {filtered.slice((page - 1) * 20, page * 20).map(card)}
+                {(reverse ? [...filtered].reverse() : filtered)
+                  .slice((page - 1) * 20, page * 20)
+                  .map(card)}
               </div>
               {!filtered.length && (
-                <div className="rounded-3xl bg-tile p-12 text-center">
-                  <h2 className="text-xl font-semibold">Публикаций пока нет</h2>
+                <div className="posting-board-empty">
+                  <h2 className="text-xl font-semibold">
+                    Пока ничего не запланировано
+                  </h2>
                   <p className="mt-2 text-ink2">
-                    Создайте первый пост или измените фильтры.
+                    Запланируйте свой первый пост в Juicer.AI
                   </p>
+                  <button className="posting-create" onClick={onCreate}>
+                    <ImagePlus size={21} />
+                    Создать пост
+                  </button>
                 </div>
               )}
               {filtered.length > 20 && (
@@ -456,131 +525,199 @@ export function CrosspostingBoard({
             </>
           )}
         </main>
-        <aside className="space-y-4 rounded-3xl bg-tile p-5">
-          <h3 className="font-semibold">Фильтры публикаций</h3>
-          <input
-            className="input"
-            placeholder="Поиск по тексту или ID"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-          />
-          <select
-            className="input"
-            value={factory}
-            onChange={(e) => {
-              setFactory(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Все заводы</option>
-            {factories.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-          <select
-            className="input"
-            value={platform}
-            onChange={(e) => {
-              setPlatform(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Все соцсети</option>
-            {[
-              ...new Set(
-                rows.flatMap((r) => r.publications.map((p) => p.kind)),
-              ),
-            ].map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-          <select
-            className="input"
-            value={channel}
-            onChange={(e) => {
-              setChannel(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">Все каналы</option>
-            {[
-              ...new Set(
-                rows.flatMap((r) => r.publications.map((p) => p.channel)),
-              ),
-            ].map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-          <div className="flex flex-wrap gap-1">
-            {[0, 3, 7, 30].map((n) => (
+        {filters && (
+          <aside className="posting-board-filters">
+            <button
+              className="posting-mobile-filter-close"
+              aria-label="Закрыть фильтры"
+              onClick={() => setFilters(false)}
+            >
+              <X size={20} />
+            </button>
+            <header>
+              <h3>Фильтр постов</h3>
               <button
-                key={n}
-                className={`pill ${period === n ? "ring-2 ring-blue-500" : ""}`}
                 onClick={() => {
-                  setPeriod(n);
+                  setFactory("");
+                  setPlatform("");
+                  setChannel("");
+                  setQuery("");
+                  setPeriod(0);
+                  setState("");
+                  setFrom("");
+                  setTo("");
+                  setFavorite(false);
+                  setType("");
                   setPage(1);
                 }}
               >
-                {n || "Все"}
-                {n ? " дней" : ""}
+                Сбросить фильтры
               </button>
-            ))}
-          </div>
-          <label className="block text-xs">
-            С даты
-            <input
-              className="input"
-              type="date"
-              value={from}
-              onChange={(e) => {
-                setFrom(e.target.value);
-                setPage(1);
-              }}
-            />
-          </label>
-          <label className="block text-xs">
-            По дату
-            <input
-              className="input"
-              type="date"
-              value={to}
-              onChange={(e) => {
-                setTo(e.target.value);
-                setPage(1);
-              }}
-            />
-          </label>
-          <button
-            className="btn btn-ghost w-full"
-            onClick={() => {
-              setFactory("");
-              setPlatform("");
-              setChannel("");
-              setQuery("");
-              setPeriod(0);
-              setState("");
-              setFrom("");
-              setTo("");
-              setFavorite(false);
-              setPage(1);
-            }}
-          >
-            Сбросить фильтры
-          </button>
-          <button className="btn btn-ghost w-full" onClick={exportRows}>
-            <Download size={14} />
-            Экспорт выборки
-          </button>
-          <p className="text-xs text-ink3">
-            Показаны последние {rows.length} материалов (максимум 1000). Время
-            отображается в часовом поясе устройства.
-          </p>
-        </aside>
+            </header>
+            <section>
+              <h4>Период</h4>
+              <div className="posting-period">
+                {[0, 3, 7, 30].map((n) => (
+                  <button
+                    key={n}
+                    className={period === n ? "active" : ""}
+                    onClick={() => {
+                      setPeriod(n);
+                      setPage(1);
+                    }}
+                  >
+                    {n ? (
+                      `${n} ${n === 3 ? "дня" : "дней"}`
+                    ) : (
+                      <InfinityIcon size={20} />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <PostingCalendar
+                value={from === to ? from : ""}
+                dates={rows.map((r) => r.publish_at || r.created)}
+                onChange={(v) => {
+                  setFrom(v);
+                  setTo(v);
+                  setPage(1);
+                }}
+              />
+            </section>
+            <section>
+              <h4>Завод/Бренд</h4>
+              <select
+                className="input"
+                value={factory}
+                onChange={(e) => {
+                  setFactory(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Проект не выбран</option>
+                {factories.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </section>
+            <section>
+              <h4>Социальная сеть</h4>
+              <div className="posting-network-filter">
+                <button
+                  className={!platform ? "active" : ""}
+                  title="Все соцсети"
+                  onClick={() => setPlatform("")}
+                >
+                  <InfinityIcon size={22} />
+                </button>
+                {[
+                  "instagram",
+                  "telegram",
+                  "telegram_stories",
+                  "viber",
+                  "facebook",
+                  "tenchat",
+                  "vk",
+                  "x",
+                  "ok",
+                  "discord",
+                  "linkedin",
+                  "pinterest",
+                  "youtube",
+                  "tiktok",
+                  "max",
+                  "avito",
+                ].map((k) => (
+                  <button
+                    key={k}
+                    className={platform === k ? "active" : ""}
+                    title={k}
+                    aria-label={k}
+                    onClick={() => {
+                      setPlatform(platform === k ? "" : k);
+                      setPage(1);
+                    }}
+                  >
+                    <PostingSocialIcon kind={k} size={32} />
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section>
+              <h4>Тип</h4>
+              <div className="posting-period">
+                {(
+                  [
+                    ["", InfinityIcon, "Все форматы"],
+                    ["image", ImagePlus, "Фото"],
+                    ["video", Grid2X2, "Видео"],
+                    ["carousel", Columns2, "Карусель"],
+                  ] as const
+                ).map(([key, Icon, label]) => (
+                  <button
+                    key={key}
+                    title={label}
+                    aria-label={label}
+                    className={type === key ? "active" : ""}
+                    onClick={() => {
+                      setType(key);
+                      setPage(1);
+                    }}
+                  >
+                    <Icon size={23} />
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section>
+              <h4>Паблик</h4>
+              <div className="posting-channel-filter">
+                <button onClick={() => setChannel("")}>Сбросить все</button>
+                {[
+                  ...new Map(
+                    rows
+                      .flatMap((r) => [...r.publications, ...(r.targets || [])])
+                      .map((c) => [c.channel, c]),
+                  ).values(),
+                ].map((c) => (
+                  <label key={c.channel}>
+                    <PostingSocialIcon kind={c.kind} />
+                    <span>{c.channel}</span>
+                    <input
+                      type="checkbox"
+                      checked={channel === c.channel}
+                      onChange={() => {
+                        setChannel(channel === c.channel ? "" : c.channel);
+                        setPage(1);
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </section>
+            <section>
+              <h4>Поиск по ID поста</h4>
+              <input
+                className="input"
+                placeholder="ID поста или текст"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+              />
+              <button
+                className="posting-outline posting-export"
+                onClick={exportRows}
+              >
+                <Download size={20} />
+                Экспортировать посты
+              </button>
+            </section>
+          </aside>
+        )}
       </div>
     </div>
   );

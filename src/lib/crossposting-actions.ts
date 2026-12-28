@@ -222,6 +222,10 @@ export async function crosspostingPreferences(value?: {
       name: String(x.name).slice(0, 100),
       prompt: String(x.prompt).slice(0, 4000),
       favorite: !!x.favorite,
+      ...(x.text ? { text: String(x.text).slice(0, 10000) } : {}),
+      ...(x.created && Number.isFinite(Date.parse(x.created))
+        ? { created: new Date(x.created).toISOString() }
+        : {}),
     }));
     const chats = value.chats.slice(-40).map((x) => ({
       role: x.role === "user" ? "user" : "assistant",
@@ -396,4 +400,10 @@ export async function crosspostingRework(
     );
     throw e;
   }
+}
+
+export async function crosspostingDraftList() {
+  const c = await requireWriter();
+  const { listCrossposts } = await import("./crossposting/list");
+  return (await listCrossposts(c.org.id)).filter((r) => r.draft);
 }
