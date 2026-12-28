@@ -65,6 +65,7 @@ test("channel connections bind provider permissions to the correct user, organiz
       const start = await startConnection(org, user, brand, "vk", factory), url = new URL(start.url), state = url.searchParams.get("state")!;
       assert.equal(url.searchParams.get("redirect_uri"), "https://juicer.test/api/oauth/vk/callback");
       assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+      assert.ok(url.searchParams.get("scope")?.split(" ").includes("video"));
       await assert.rejects(finishVkConnection(otherOrg, user, state, "code", "device"));
       await assert.rejects(finishVkConnection(org, otherUser, state, "code", "device"));
       assert.equal(tokenCalls, 0);

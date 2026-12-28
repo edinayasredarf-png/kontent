@@ -40,9 +40,40 @@ test("crossposting settings reject incompatible platforms and dangerous links", 
       "telegram",
     ).errors.length,
   );
+  for (const kind of ["vk", "max", "telegram"])
+    assert.deepEqual(
+      crossChecks(
+        "",
+        cleanCrossSettings({}),
+        "post",
+        0,
+        true,
+        kind,
+        "video/mp4",
+      ).errors,
+      [],
+    );
   assert.ok(
-    crossChecks("Body", cleanCrossSettings({}), "post", 0, true, "vk").errors
-      .length,
+    crossChecks(
+      "Body",
+      cleanCrossSettings({}),
+      "post",
+      0,
+      true,
+      "vk",
+      "image/gif",
+    ).errors.length,
+  );
+  assert.ok(
+    crossChecks(
+      "Body",
+      cleanCrossSettings({}),
+      "post",
+      0,
+      true,
+      "instagram",
+      "video/mp4",
+    ).errors.length,
   );
   assert.equal(
     crossChecks("Body", cleanCrossSettings({}), "post", 0, true, "telegram")
@@ -149,10 +180,13 @@ test("draft ownership, album preflight and analytics, per-channel schedules and 
         mediaIds: photos,
       };
     const version = await saveCrossDraft(o.id, draft);
-    const {listCrossposts}=await import("../src/lib/crossposting/list");
-    const listed=await listCrossposts(o.id);
-    assert.deepEqual(listed[0].targets?.map(c=>c.kind).sort(),["telegram","vk"]);
-    assert.equal(listed[0].publications.length,0);
+    const { listCrossposts } = await import("../src/lib/crossposting/list");
+    const listed = await listCrossposts(o.id);
+    assert.deepEqual(listed[0].targets?.map((c) => c.kind).sort(), [
+      "telegram",
+      "vk",
+    ]);
+    assert.equal(listed[0].publications.length, 0);
     await assert.rejects(
       () => saveCrossDraft(o.id, { ...draft, version, mediaIds: [foreign.id] }),
       /этому бренду/,

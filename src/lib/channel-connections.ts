@@ -37,7 +37,7 @@ export async function startConnection(orgId: string, userId: string, brandId: st
   if (isSocialProvider(provider)) url = socialAuthorizeUrl(provider, socialApp!, state);
   else if (provider === "telegram") url = `https://t.me/${telegramBotName()}?start=${state}`;
   else {
-    const params = new URLSearchParams({ client_id: creds("vk")!.id, redirect_uri: vkChannelCallback(), response_type: "code", state, code_challenge: pkce.challenge, code_challenge_method: "S256", scope: "groups wall photos" });
+    const params = new URLSearchParams({ client_id: creds("vk")!.id, redirect_uri: vkChannelCallback(), response_type: "code", state, code_challenge: pkce.challenge, code_challenge_method: "S256", scope: "groups wall photos video" });
     url = `${vkId()}/authorize?${params}`;
   }
   const row = await one<{ id: string }>("insert into kz_channel_connections(org_id,user_id,brand_id,factory_id,provider,state_hash,payload) values($1,$2,$3,$4,$5,$6,$7) returning id", [orgId, userId, brandId, factoryId || null, provider, hashState(state), JSON.stringify(seal({ verifier: pkce.verifier, expectedTarget, appId: socialApp?.id || "" }))]);

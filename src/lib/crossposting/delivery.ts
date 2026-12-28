@@ -40,11 +40,13 @@ export async function planCrossDelivery(
       ...media,
       ...(item.meta.crossVideo ? [item.meta.crossVideo] : []),
     ];
+    let videoMime: string | undefined;
     if (allIds.length) {
-      const assets = await run(
-        "select id from kz_assets where id::text=any($1::text[]) and org_id=$2 and brand_id=$3",
+      const assets = await run<{ id: string; mime: string }>(
+        "select id,mime from kz_assets where id::text=any($1::text[]) and org_id=$2 and brand_id=$3",
         [allIds, org, item.brand_id],
       );
+      videoMime = assets.find((a) => a.id === item.meta.crossVideo)?.mime;
       if (assets.length !== new Set(allIds).size)
         throw Error("Вложения недоступны");
     }
@@ -56,6 +58,7 @@ export async function planCrossDelivery(
         media.length || Number(!!item.image_id),
         !!item.meta.crossVideo,
         c.kind,
+        videoMime,
       );
       if (check.errors.length)
         throw Error(`${c.title}: ${check.errors.join("; ")}`);

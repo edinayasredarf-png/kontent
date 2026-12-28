@@ -775,6 +775,7 @@ export function CrosspostingForm({
                       mime={draft.videoMime}
                       className="max-h-64"
                     />
+                    <p className="text-xs text-ink2">Видео MP4 и WebM до 20 МБ — ВКонтакте, Telegram и MAX. GIF — Telegram и MAX.</p>
                     <button
                       className="pill"
                       onClick={() => change({ videoId: null })}
@@ -948,6 +949,7 @@ export function CrosspostingForm({
                             media.length || Number(!!image),
                             !!draft.videoId,
                             c.kind,
+                            draft.videoMime,
                           ).errors.map((e) => (
                             <p
                               key={e}

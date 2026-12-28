@@ -92,7 +92,7 @@ export function ChannelForm({ brands, factoryId, ret, maxBot, initialKind }: { i
       </>)}
       {(kind === "telegram" || kind === "vk") && !guided && (<>
         <Field label={kind === "telegram" ? "Токен бота" : "Ключ доступа VK (сообщества или пользователя)"}><input name="token" type="password" required autoComplete="off" className="input" /></Field>
-        {kind === "vk" && <Field label="Ключ пользователя для фото и аналитики (необязательно)"><input name="photoToken" type="password" autoComplete="off" className="input" /><p className="mt-2 text-xs text-ink3">Ключ администратора сообщества с правами photos и wall. Нужен для загрузки фотографий на стену, если основной ключ принадлежит сообществу.</p></Field>}
+        {kind === "vk" && <Field label="Ключ пользователя для фото, видео и аналитики (необязательно)"><input name="photoToken" type="password" autoComplete="off" className="input" /><p className="mt-2 text-xs text-ink3">Ключ администратора сообщества с правами photos, video и wall. Нужен для загрузки фотографий и видео на стену, если основной ключ принадлежит сообществу.</p></Field>}
         <Field label={kind === "telegram" ? "@канал или id" : "Числовой id сообщества"}><input name="target" required className="input" placeholder={kind === "telegram" ? "@mychannel" : "123456789"} /></Field>
       </>)}
       {kind !== "max_bot" && !guided && (<>

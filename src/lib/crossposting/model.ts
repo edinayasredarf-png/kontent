@@ -61,6 +61,7 @@ export function crossChecks(
   media: number,
   video: boolean,
   platform: string,
+  videoMime?: string | null,
 ) {
   const result = checkPublication(
     {
@@ -93,8 +94,26 @@ export function crossChecks(
     result.errors.push(
       "Опрос отправляется без фото и видео: уберите вложения или опрос",
     );
-  if (video && platform !== "telegram")
-    result.errors.push("Публикация видео доступна только для Telegram");
+  if (video && !["telegram", "vk", "max"].includes(platform))
+    result.errors.push(
+      "Публикация видео доступна для Telegram, ВКонтакте и MAX",
+    );
+  if (
+    video &&
+    videoMime &&
+    platform === "vk" &&
+    !["video/mp4", "video/webm"].includes(videoMime)
+  )
+    result.errors.push(
+      "Для видео ВКонтакте используйте MP4 или WebM. GIF можно отправить в Telegram или MAX",
+    );
+  if (
+    video &&
+    videoMime &&
+    platform === "max" &&
+    !["video/mp4", "video/webm", "image/gif"].includes(videoMime)
+  )
+    result.errors.push("Для MAX используйте MP4, WebM или GIF");
   if (video && media)
     result.errors.push("Выберите видео или изображения для одной публикации");
   return result;

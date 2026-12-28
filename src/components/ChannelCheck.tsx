@@ -25,7 +25,7 @@ export function ChannelCheck({ id, kind, manage, brandId }: { id: string; kind?:
         setSt({ busy: true });
         try { const result = await saveVkPhotoTokenAction(id, String(f.get("photoToken") ?? "")); setSt({ busy: false, ok: result.ok, text: result.ok ? "Ключ сохранён" : result.error }); }
         catch { setSt({ busy: false, ok: false, text: "Не удалось сохранить ключ" }); }
-      }}><p className="text-ink3">Ключ пользователя, который управляет сообществом, с правами photos и wall. Хранится зашифрованным.</p><input className="input" name="photoToken" aria-label="Ключ пользователя VK" type="password" required autoComplete="off" /><button className="btn btn-ghost" disabled={st.busy}>Сохранить ключ</button></form></details>}
+      }}><p className="text-ink3">Ключ пользователя, который управляет сообществом, с правами photos, video и wall. Хранится зашифрованным.</p><input className="input" name="photoToken" aria-label="Ключ пользователя VK" type="password" required autoComplete="off" /><button className="btn btn-ghost" disabled={st.busy}>Сохранить ключ</button></form></details>}
       {st.text && <span className={`flex items-center gap-1 text-xs ${st.ok ? "text-good" : "text-bad"}`}>{st.ok ? <CheckCircle2 size={13} /> : <XCircle size={13} />}{st.text}</span>}
     </div>
   );
