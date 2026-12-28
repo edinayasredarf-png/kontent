@@ -24,8 +24,7 @@ export async function planCrossDelivery(
       !item ||
       !item.meta.crossposting ||
       !item.meta.draft ||
-      item.status !== "ready" ||
-      item.meta.editorialPending
+      item.status !== "ready"
     )
       throw Error("Черновик недоступен или уже отправлен");
     const ids = item.meta.channelIds as string[];

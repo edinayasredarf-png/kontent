@@ -57,8 +57,7 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
       (old.version !== input.version ||
         old.status !== "ready" ||
         !old.meta.crossposting ||
-        !old.meta.draft ||
-        old.meta.editorialPending)
+        !old.meta.draft)
     )
       throw Error("Черновик изменился или недоступен. Обновите страницу");
     const variants = Object.fromEntries(
@@ -132,6 +131,7 @@ export async function saveCrossDraft(org: string, input: CrossDraft) {
       crossVideo: videoId,
       crossFavorite: !!input.favorite,
       crossSchedule: schedule,
+      editorialPending: false,
       draft: true,
       crossposting: true,
       channelIds: ids,

@@ -50,7 +50,7 @@ test("crossposting drafts save without channels, preserve context and reject sta
     await assert.rejects(() => saveCrossDraft(o.id, d), /изменился/);
     d.version = v;
     await db.query(
-      'update kz_content_items set meta=meta||\'{"source":{"body":"Full source"}}\'::jsonb where id=$1',
+      'update kz_content_items set meta=meta||\'{"editorialPending":true,"source":{"body":"Full source"}}\'::jsonb where id=$1',
       [d.id],
     );
     await saveCrossDraft(o.id, { ...d, body: "Updated" });
@@ -61,6 +61,7 @@ test("crossposting drafts save without channels, preserve context and reject sta
       [d.id],
     );
     assert.equal(r.meta.source.body, "Full source");
+    assert.equal(r.meta.editorialPending, false);
     assert.equal(r.meta.variants.telegram, "TG text");
     await assert.rejects(
       () => saveCrossDraft(o.id, { ...d, channels: [randomUUID()] }),

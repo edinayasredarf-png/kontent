@@ -420,15 +420,15 @@ export async function buildImage(orgId: string, itemId: string, customPrompt?: s
 /** Ставит материал в очередь на все каналы завода. Повтор для упавшей публикации — переводит её обратно в queued. */
 export async function enqueue(orgId: string, itemId: string): Promise<Result> {
   try { await requireFeature(orgId, "autopublish"); } catch (e) { return { ok: false, error: (e as Error).message }; }
-  const row = await one<{ factory_id: string; brand_id: string; channel_ids: string[]; body: string; status: string; kind: string }>(
+  const row = await one<{ factory_id: string; brand_id: string; channel_ids: string[]; body: string; status: string; kind: string; crossposting:boolean }>(
     // материалы автоленты не принадлежат заводу: каналы лежат в meta.channelIds
-    `select i.factory_id,i.brand_id,case when jsonb_array_length(coalesce(i.meta->'channelIds','[]'::jsonb))>0 or f.channel_ids is null then array(select jsonb_array_elements_text(coalesce(i.meta->'channelIds','[]'::jsonb))::uuid) else f.channel_ids end channel_ids,i.body,i.status,i.kind
+    `select (i.meta->>'crossposting')='true' crossposting,i.factory_id,i.brand_id,case when jsonb_array_length(coalesce(i.meta->'channelIds','[]'::jsonb))>0 or f.channel_ids is null then array(select jsonb_array_elements_text(coalesce(i.meta->'channelIds','[]'::jsonb))::uuid) else f.channel_ids end channel_ids,i.body,i.status,i.kind
        from kz_content_items i left join kz_factories f on f.id=i.factory_id
       where i.id=$1 and i.org_id=$2`, [itemId, orgId]);
   if (!row) return { ok: false, error: "Материал не найден" };
   if (row.kind === "email" || row.kind === "guide") return { ok: false, error: row.kind === "email" ? "Рассылку нельзя опубликовать в соцсети: скачайте письмо или скопируйте HTML и отправьте через свой сервис рассылок." : "Гайд не публикуется в соцсети: скачайте его и отдавайте как лид-магнит, а в соцсетях сделайте пост-анонс." };
   if (row.kind === "reels") return { ok: false, error: "Сценарий ролика нельзя опубликовать как пост: снимите видео по сценарию и выложите его сами. Видео сервис пока не создаёт." };
-  if (!row.body.trim() && row.kind !== "poll") return { ok: false, error: "Нет текста для публикации" };
+  if (!row.body.trim() && row.kind !== "poll" && !row.crossposting) return { ok: false, error: "Нет текста для публикации" };
   if (!["ready", "scheduled", "failed"].includes(row.status)) return { ok: false, error: "Материал не готов к публикации" };
   // SEO-статьи идут только на сайты (WordPress, webhook), обычные посты — только в соцсети
   const chans = await q<{ id: string }>("select id from kz_channels where org_id=$1 and status='active' and id = any($2::uuid[]) and brand_id=$6 and (case when $4::boolean then kind = any($3::text[]) else not (kind = any($5::text[])) end)", [orgId, row.channel_ids, SITE_CHANNELS, row.kind === "seo", ARTICLE_ONLY, row.brand_id]);
@@ -516,7 +516,7 @@ export async function processQueue(limit = 10, onlyItem?: string): Promise<{ sen
       const r = await prov.publish({ text: outText, settings:item?.meta.crossSettings,video:video?{data:video.data,mime:video.mime}:undefined, publicationId: j.id, imageUrls: slides.length ? slideAssets.map(a => pubImageUrl(a.id)).filter((u): u is string => !!u) : undefined, poll: item?.meta.crossSettings?.poll || (hasOptions(item?.meta?.poll) && ch.kind === "telegram" ? item?.meta?.poll : undefined), image: img ? { data: img.data, mime: img.mime } : undefined, imageUrl: slides.length ? (slideAssets[0] ? pubImageUrl(slideAssets[0].id) : undefined) : img ? pubImageUrl(infoAsset?.id ?? item!.image_id!) : undefined, images: slides.length ? slides : undefined, article: item?.kind === "seo" && item.meta?.seo ? { ...item.meta.seo, keywords: item.meta.seo.keywords ?? [], html: publicizeImages(item.body) } : undefined }, ch.kind === "vk" ? await vkPublishingCredentials(j.org_id,j.channel_id,ch.credentials,!!img||slides.length>0) : await socialChannelCredentials(j.org_id, j.channel_id, ch.kind, ch.credentials));
       await q("update kz_publications set status='published', external_url=$2, error=$3, external_id=$4,published_at=now(), updated_at=now() where id=$1", [j.id, r.url, r.warning ?? null, r.externalId]);
       out.sent++;
-      void notify(j.org_id, { kind: "published", title: `Опубликовано: ${(item?.topic ?? "материал").slice(0, 90)}`, body: ch.kind === "vk" ? "ВКонтакте" : ch.kind === "telegram" ? "Telegram" : ch.kind === "max" ? "MAX" : ch.kind, href: r.url || (await itemLink(j.item_id)), dedupe: `pub:${j.id}` });
+      if (item?.meta?.crossSettings?.notifyPublished !== false) void notify(j.org_id, { kind: "published", title: `Опубликовано: ${(item?.topic ?? "материал").slice(0, 90)}`, body: ch.kind === "vk" ? "ВКонтакте" : ch.kind === "telegram" ? "Telegram" : ch.kind === "max" ? "MAX" : ch.kind, href: r.url || (await itemLink(j.item_id)), dedupe: `pub:${j.id}` });
     } catch (e) {
       const uncertain = e instanceof PublishError ? e.uncertain : deliveryStarted;
       const retryable = e instanceof PublishError ? e.retryable : false;

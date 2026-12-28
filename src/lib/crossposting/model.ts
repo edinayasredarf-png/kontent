@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { checkPublication } from "../publishing/preflight";
 export const CrossSettings = z.object({
+  notifyPublished: z.boolean().optional(),
   link: z.string().max(2000).default(""),
   source: z.string().max(2000).default(""),
   firstComment: z.string().max(4000).default(""),
@@ -67,6 +68,7 @@ export function crossChecks(
       kind,
       images: media,
       availableImages: media,
+      video,
     },
     platform,
   );

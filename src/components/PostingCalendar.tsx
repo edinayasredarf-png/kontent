@@ -46,22 +46,36 @@ export function PostingCalendar({
         {["П", "В", "С", "Ч", "П", "С", "В"].map((day, i) => (
           <span key={i}>{day}</span>
         ))}
-        {Array.from({ length: 42 }, (_, i) => {
-          const d = new Date(first);
-          d.setDate(d.getDate() + i);
-          const key = stamp(d),
-            count = dates.filter((x) => x.startsWith(key)).length;
-          return (
-            <button
-              key={key}
-              className={`${d.getMonth() !== month.getMonth() ? "outside" : ""} ${value === key ? "selected" : ""}`}
-              onClick={() => onChange(value === key ? "" : key)}
-            >
-              {d.getDate()}
-              {count > 0 && <small>{count}</small>}
-            </button>
-          );
-        })}
+        {Array.from(
+          {
+            length:
+              Math.ceil(
+                (((month.getDay() + 6) % 7) +
+                  new Date(
+                    month.getFullYear(),
+                    month.getMonth() + 1,
+                    0,
+                  ).getDate()) /
+                  7,
+              ) * 7,
+          },
+          (_, i) => {
+            const d = new Date(first);
+            d.setDate(d.getDate() + i);
+            const key = stamp(d),
+              count = dates.filter((x) => x.startsWith(key)).length;
+            return (
+              <button
+                key={key}
+                className={`${d.getMonth() !== month.getMonth() ? "outside" : ""} ${value === key ? "selected" : ""}`}
+                onClick={() => onChange(value === key ? "" : key)}
+              >
+                {d.getDate()}
+                {count > 0 && <small>{count}</small>}
+              </button>
+            );
+          },
+        )}
       </div>
     </div>
   );

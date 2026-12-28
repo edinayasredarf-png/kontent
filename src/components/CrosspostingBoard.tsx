@@ -12,6 +12,10 @@ import {
   RefreshCw,
   ImagePlus,
   ChevronRight,
+  ChevronDown,
+  Image,
+  Instagram,
+  PanelsTopLeft,
   Eye,
   Infinity as InfinityIcon,
   Clock,
@@ -320,7 +324,7 @@ export function CrosspostingBoard({
     >
       <div className="posting-board-toolbar">
         <button className="posting-create" onClick={onCreate}>
-          <ImagePlus size={21} />
+          <Image size={21} />
           Создать пост
         </button>
         <button className="posting-outline" onClick={onDrafts}>
@@ -332,7 +336,7 @@ export function CrosspostingBoard({
             [
               ["list", List],
               ["week", Columns2],
-              ["grid", Grid2X2],
+              ["grid", Instagram],
             ] as const
           ).map(([key, Icon]) => (
             <button
@@ -347,7 +351,21 @@ export function CrosspostingBoard({
               className={view === key ? "active" : ""}
               onClick={() => setView(key)}
             >
-              <Icon size={22} />
+              {key === "list" ? (
+                <svg
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                >
+                  <rect x="3" y="3" width="18" height="6" rx="2" />
+                  <rect x="3" y="15" width="18" height="6" rx="2" />
+                </svg>
+              ) : (
+                <Icon size={22} />
+              )}
             </button>
           ))}
           <button
@@ -356,7 +374,7 @@ export function CrosspostingBoard({
             onClick={() => setFilters(!filters)}
           >
             <Eye size={21} />
-            <ChevronRight size={12} />
+            <ChevronDown size={12} />
           </button>
         </div>
       </div>
@@ -496,7 +514,7 @@ export function CrosspostingBoard({
                     Запланируйте свой первый пост в Juicer.AI
                   </p>
                   <button className="posting-create" onClick={onCreate}>
-                    <ImagePlus size={21} />
+                    <Image size={21} />
                     Создать пост
                   </button>
                 </div>
@@ -618,7 +636,6 @@ export function CrosspostingBoard({
                   "telegram_stories",
                   "viber",
                   "facebook",
-                  "tenchat",
                   "vk",
                   "x",
                   "ok",

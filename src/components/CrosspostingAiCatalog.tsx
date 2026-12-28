@@ -54,13 +54,15 @@ export function CrosspostingAiCatalog({
   onSelect,
   onCard,
   previewOnly = false,
+  previewCards = [],
 }: {
   onSelect: (mode: string) => void;
   onCard: (card: AiCard) => void;
   previewOnly?: boolean;
+  previewCards?: AiCard[];
 }) {
   const [tab, setTab] = useState("assistants"),
-    [cards, setCards] = useState<AiCard[]>([]),
+    [cards, setCards] = useState<AiCard[]>(previewOnly ? previewCards : []),
     [chats, setChats] = useState<{ role: string; text: string }[]>([]),
     [message, setMessage] = useState("");
   useEffect(() => {
@@ -166,6 +168,7 @@ export function CrosspostingAiCatalog({
                       ? new Date(c.created).toLocaleString("ru-RU", {
                           day: "numeric",
                           month: "long",
+                          year: "numeric",
                           hour: "2-digit",
                           minute: "2-digit",
                         })

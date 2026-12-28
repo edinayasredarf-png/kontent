@@ -1,12 +1,4 @@
-import {
-  Instagram,
-  Facebook,
-  Youtube,
-  Linkedin,
-  Send,
-  Music2,
-  MessageCircle,
-} from "lucide-react";
+import { MessageCircle } from "lucide-react";
 const colors: Record<string, string> = {
   vk: "#0077ff",
   telegram: "#26a5df",
@@ -23,7 +15,6 @@ const colors: Record<string, string> = {
   threads: "#111",
   x: "#111",
   viber: "#7360f2",
-  tenchat: "#ff3038",
   avito: "#f0f3f6",
 };
 export function PostingSocialIcon({
@@ -33,18 +24,30 @@ export function PostingSocialIcon({
   kind: string;
   size?: number;
 }) {
-  const Icon = (
-    {
-      instagram: Instagram,
-      facebook: Facebook,
-      youtube: Youtube,
-      linkedin: Linkedin,
-      telegram: Send,
-      telegram_stories: Send,
-      tiktok: Music2,
-      max: MessageCircle,
-    } as Record<string, typeof Instagram>
-  )[kind];
+  const asset =
+    (
+      { ok: "odnoklassniki", telegram_stories: "telegram" } as Record<
+        string,
+        string
+      >
+    )[kind] || kind;
+  const known = [
+    "vk",
+    "telegram",
+    "max",
+    "facebook",
+    "instagram",
+    "pinterest",
+    "odnoklassniki",
+    "youtube",
+    "tiktok",
+    "discord",
+    "linkedin",
+    "threads",
+    "x",
+    "viber",
+    "avito",
+  ];
   return (
     <span
       aria-hidden="true"
@@ -55,32 +58,21 @@ export function PostingSocialIcon({
         background: colors[kind] || "#64748b",
       }}
     >
-      {Icon ? (
-        <Icon
-          size={size * 0.62}
-          fill={
-            ["telegram", "facebook", "youtube"].includes(kind)
-              ? "currentColor"
-              : "none"
+      {known.includes(asset) ? (
+        <img
+          src={
+            asset === "max"
+              ? "/posting-icons/max.png"
+              : asset === "avito"
+                ? "/posting-icons/avito.ico"
+                : `/posting-icons/${["vk", "telegram"].includes(asset) ? asset + "-color" : asset}.svg`
           }
-          strokeWidth={2}
+          alt=""
+          width={size}
+          height={size}
         />
       ) : (
-        <span style={{ fontSize: size * 0.49 }}>
-          {(
-            {
-              vk: "ᴠκ",
-              pinterest: "P",
-              ok: "я",
-              discord: "☷",
-              threads: "@",
-              x: "𝕏",
-              viber: "☎",
-              tenchat: "T",
-              avito: "●",
-            } as Record<string, string>
-          )[kind] || kind.slice(0, 1).toUpperCase()}
-        </span>
+        <MessageCircle size={size * 0.62} />
       )}
     </span>
   );

@@ -20,8 +20,14 @@ export default async function Page({
       "select id,name,brand_id from kz_factories where org_id=$1 order by name",
       [c.org.id],
     ),
-    q<{ id: string; title: string; kind: string; brand_id: string }>(
-      "select id,title,kind,brand_id from kz_channels where org_id=$1 and status='active' and kind<>'wordpress' order by title",
+    q<{
+      id: string;
+      title: string;
+      kind: string;
+      brand_id: string;
+      avatar?: string;
+    }>(
+      "select c.id,c.title,c.kind,c.brand_id,(select a.id::text from kz_assets a where a.org_id=c.org_id and a.brand_id=c.brand_id and a.kind='logo' order by a.created_at desc limit 1) avatar from kz_channels c where c.org_id=$1 and c.status='active' and c.kind<>'wordpress' order by c.title",
       [c.org.id],
     ),
     listCrossposts(c.org.id),

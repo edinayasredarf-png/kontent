@@ -11,11 +11,13 @@ export function CrosspostingConnect({
   onDone,
   maxBot,
   manage,
+  previewOnly = false,
 }: {
   brandId: string;
   factoryId: string;
   onDone: () => void;
   manage: boolean;
+  previewOnly?: boolean;
   maxBot?: { name: string; link: string };
 }) {
   const [provider, setProvider] = useState<
@@ -24,12 +26,12 @@ export function CrosspostingConnect({
     [availability, setAvailability] = useState<Record<string, boolean>>({}),
     [error, setError] = useState("");
   useEffect(() => {
-    if (manage)
+    if (manage && !previewOnly)
       channelConnectionAvailability()
         .then(setAvailability)
         .catch(() => setError("Не удалось проверить настройки подключений"));
-  }, [manage]);
-  if (!manage)
+  }, [manage, previewOnly]);
+  if (!manage && !previewOnly)
     return (
       <p className="text-sm text-ink2">
         Подключить новый канал может владелец или администратор. Уже
@@ -47,7 +49,6 @@ export function CrosspostingConnect({
           instagram: "Instagram",
           pinterest: "Pinterest",
           ok: "Одноклассники",
-          threads: "Threads",
         }).map(([key, label]) => (
           <button
             key={key}

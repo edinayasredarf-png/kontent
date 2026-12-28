@@ -1,8 +1,8 @@
 import { toPlain } from "./format";
-export interface PreflightInput {text:string;kind:string;images:number;availableImages:number;sourceIncomplete?:boolean}
+export interface PreflightInput {text:string;kind:string;images:number;availableImages:number;video?:boolean;sourceIncomplete?:boolean}
 export function checkPublication(input:PreflightInput,platform:string):{errors:string[];warnings:string[]}{
  const errors:string[]=[],warnings:string[]=[],text=toPlain(input.text);
- if(!text.trim()&&!input.images)errors.push('Материал пустой');
+ if(!text.trim()&&!input.images&&!input.video)errors.push('Материал пустой');
  if(input.images!==input.availableImages)errors.push('Часть изображений отсутствует. Восстановите их перед отправкой');
  if(input.kind==='carousel'&&!input.images)errors.push('У карусели нет готовых слайдов');
  const limits:Record<string,number>={discord:2000,threads:500,instagram:2200,pinterest:800,ok:10000};

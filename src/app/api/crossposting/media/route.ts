@@ -2,10 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireWriter } from "@/lib/auth";
 import { one } from "@/lib/db";
 import { saveAsset } from "@/lib/assets";
-import { videoMime } from "@/lib/crossposting/media";
+import { processCrossUpload } from "@/lib/crossposting/media";
 export async function POST(req: NextRequest) {
   const c = await requireWriter();
   try {
+    const origin = req.headers.get("origin");
+    if (
+      origin &&
+      new URL(origin).host !== req.headers.get("host") &&
+      new URL(origin).host !== req.headers.get("x-forwarded-host")
+    )
+      return NextResponse.json(
+        { error: "Недопустимый источник загрузки" },
+        { status: 403 },
+      );
     const limit = 20 * 1024 * 1024;
     if (Number(req.headers.get("content-length")) > limit)
       throw Error("Максимальный размер — 20 МБ");
@@ -29,14 +39,17 @@ export async function POST(req: NextRequest) {
       [id, c.org.id],
     );
     if (!item) throw Error("Черновик недоступен");
-    const data = Buffer.concat(chunks),
-      mime = videoMime(data);
+    const processed = await processCrossUpload(Buffer.concat(chunks));
+    const mime = processed.mime;
     const asset = await saveAsset(
       c.org.id,
       item.brand_id,
       "studio",
-      mime === "image/gif" ? "Анимация.gif" : "Видео.mp4",
-      { data, mime, width: 0, height: 0 },
+      decodeURIComponent(req.headers.get("x-file-name") || "Вложение").slice(
+        0,
+        120,
+      ),
+      processed,
     );
     return NextResponse.json({ id: asset, mime });
   } catch (e) {
